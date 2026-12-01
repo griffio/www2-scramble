@@ -2,7 +2,7 @@
 // to the south (+z), the Channel between. Heights, land-use masks, airfields, towns and targets
 // are all generated deterministically here. Pure JS (runs in Node for headless tests).
 import { fbm, vnoise, mulberry32, clamp, smoothstep, lerp } from './math.js';
-import { PRISON_SITE, placePrisonDistrict } from './prison-district.js';
+import { PRISON_SITE, districtBreaches, districtBuildings, placePrisonDistrict } from './prison-district.js';
 
 export const HM_N = 1024;            // heightmap samples per side
 export const HM_CELL = 48;           // metres between samples
@@ -287,8 +287,12 @@ export class World {
 
   buildOperation() {
     if (this.scenario === 'prison') {
+      const { w, d, h } = districtBuildings.prisonBreach;
+      const halls = districtBreaches.map(({ name, dx, dz }) => ({ name, kind: 'prisonBreach',
+        x: PRISON_SITE.x + dx, y: PRISON_SITE.y, z: PRISON_SITE.z + dz,
+        h, halfWidth: w / 2, halfDepth: d / 2, alive: true, agl: 85 }));
       this.operationTarget = { name: 'PRISON COMPOUND', ...PRISON_SITE,
-        halls: [], guns: [], protected: [], obstacles: this.prisonObstacles };
+        halls, guns: [], protected: this.prisonObstacles.filter(t => t.protectedName), obstacles: [...this.prisonObstacles, ...halls] };
       return;
     }
     const fjord = this.scenario === 'fjord', convoy = this.scenario === 'convoy', norway = this.scenario === 'norway' || fjord, precision = this.scenario === 'precision';

@@ -60,7 +60,7 @@ for(const scenario of scenarios) {
    const m=g.sim.mission;m.finish(true,'Menu integration test.');g.endGame(g.sim.playerTeam);
    assert.ok(!node('#end .stats').innerHTML.includes('undefined'));
    assert.ok(!node('#end .stats').innerHTML.includes('NaN'));
-   if(key!=='factory')assert.ok(stored.has(`scramble.raidBest.${key}.normal.full`),'scenario-specific personal best');
+   if(key!=='factory')assert.ok(stored.has(`scramble.raidBest.${spec.recordKey ?? key}.normal.full`),'scenario-specific personal best');
    await retries[1].click();assert.equal(g.state,'play');assert.equal(g.sim.mission.quickStart,true);
    assert.equal(g.sim.mission.complete,false);assert.equal(g.sim.mission.playerDrops,0);
    g.paused=true;await retries[2].click();assert.equal(g.paused,false);assert.equal(g.sim.mission.quickStart,true);

@@ -108,7 +108,7 @@ export class HUD {
     g.fillText(m.orderHelp || '1 SUPPRESS AA · 2 COVER · 3 BOMB WORKS', x, y + 118, 270);
     const point = {};
     const wy = this.world.groundAt(w.x, w.z) + w.agl;
-    if (this.proj(S.vp, w.x - S.cam.x, wy - S.cam.y, w.z - S.cam.z, point) && point.x > 20 && point.x < W - 20 && point.y > 80 && point.y < this.H - 180) {
+    if (w.kind !== 'prisonBreach' && this.proj(S.vp, w.x - S.cam.x, wy - S.cam.y, w.z - S.cam.z, point) && point.x > 20 && point.x < W - 20 && point.y > 80 && point.y < this.H - 180) {
       g.strokeStyle = AMBER; g.lineWidth = 2;
       g.beginPath(); g.arc(point.x, point.y, 18, 0, Math.PI * 2); g.stroke();
       g.textAlign = 'center'; g.fillStyle = AMBER; g.fillText(w.name, point.x, point.y - 27);
@@ -168,10 +168,11 @@ export class HUD {
     // bomb impact predictor (Mosquito)
     if (S.ccip) {
       if (this.proj(vp, S.ccip.x - S.cam.x, S.ccip.y - S.cam.y, S.ccip.z - S.cam.z, o)) {
-        g.strokeStyle = 'rgba(255,230,120,0.9)'; g.lineWidth = 1.5;
+        g.strokeStyle = S.ccipHint?.color ?? 'rgba(255,230,120,0.9)'; g.lineWidth = 1.5;
         g.beginPath(); g.arc(o.x, o.y, 12, 0, 6.3); g.stroke();
         g.beginPath(); g.moveTo(o.x - 20, o.y); g.lineTo(o.x - 14, o.y); g.moveTo(o.x + 14, o.y); g.lineTo(o.x + 20, o.y); g.moveTo(o.x, o.y + 14); g.lineTo(o.x, o.y + 22); g.stroke();
-        g.font = `11px ${FONT}`; g.fillStyle = 'rgba(255,230,120,0.9)'; g.textAlign = 'center'; g.fillText('BOMBS', o.x, o.y - 18);
+        g.font = `11px ${FONT}`; g.fillStyle = g.strokeStyle; g.textAlign = 'center';
+        g.fillText(S.ccipHint?.text ?? 'BOMBS', o.x, S.ccipHint?.color ? o.y + 35 : o.y - 18);
       }
     }
     this.instruments(S);
@@ -302,7 +303,7 @@ export class HUD {
       g.strokeStyle = t.kind === 'housing' ? '#7be4ff' : t.raidGun ? RED : 'rgba(255,200,90,0.8)'; g.lineWidth = 1.2;
       const s = clamp(2500 / d, 4, 10);
       g.beginPath(); g.moveTo(o.x, o.y - s); g.lineTo(o.x + s, o.y); g.lineTo(o.x, o.y + s); g.lineTo(o.x - s, o.y); g.closePath(); g.stroke();
-      if (d < 4000) { g.fillStyle = g.strokeStyle; g.fillText(t.raidGun ? (t.heavy ? 'FLAK' : 'AA') : t.kind === 'housing' ? 'PROTECTED HOUSING' : t.kind === 'ship' ? (t.primary ? 'Z33 · PRIMARY TARGET' : t.destroyer ? 'DESTROYER · AA / FLAK' : t.submarine ? 'U-BOAT · BONUS' : t.escort ? 'ARMED ESCORT' : 'MERCHANT') : t.kind === 'objective' ? 'OBJECTIVE' : t.kind === 'factory' ? 'FACTORY' : t.kind === 'hangar' ? 'HANGAR' : 'RUNWAY', o.x, o.y - s - 4); }
+      if (d < 4000 && (t.kind !== 'prisonBreach' || t === S.mission?.waypoint)) { g.fillStyle = g.strokeStyle; g.fillText(t.name ?? (t.raidGun ? (t.heavy ? 'FLAK' : 'AA') : t.kind === 'housing' ? 'PROTECTED HOUSING' : t.kind === 'ship' ? (t.primary ? 'Z33 · PRIMARY TARGET' : t.destroyer ? 'DESTROYER · AA / FLAK' : t.submarine ? 'U-BOAT · BONUS' : t.escort ? 'ARMED ESCORT' : 'MERCHANT') : t.kind === 'objective' ? 'OBJECTIVE' : t.kind === 'factory' ? 'FACTORY' : t.kind === 'hangar' ? 'HANGAR' : 'RUNWAY'), o.x, o.y - s - 4); }
       if(t.kind==='ship'&&!t.escort&&S.player?.bombs) {
         const p=S.player, travel=Math.hypot(t.x-p.pos.x,t.z-p.pos.z)/(p.type.bombKind==='rocket25'?p.speed+BOMBS.rocket25.velocity:45);
         const lx=t.x-Math.sin(t.yaw)*t.speed*travel,lz=t.z-Math.cos(t.yaw)*t.speed*travel;

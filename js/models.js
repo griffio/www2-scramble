@@ -1715,7 +1715,7 @@ function prisonDistrictModels() {
       b.cylinder([0, h - 1, 0], [0, h, 0], 2.8, 2.8, 10, [.42, .31, .26]);
     } else {
       const body = key === 'prisonTower' ? 26 : h - .6;
-      b.box(0, body / 2, 0, w - .5, body, d - .5, stone);
+      b.box(0, body / 2, 0, w - .5, body, d - .5, key === 'prisonBreach' ? [.66, .62, .53] : stone);
       b.box(0, body, 0, w, 1.2, d, slate);
       if (key === 'prisonTower') {
         b.cylinder([0, body, 0], [0, h, 0], w * .69, 0, 4, slate);
@@ -1763,7 +1763,15 @@ function prisonDistrictModels() {
   cable.cylinder([0, 0, 0], [0, 1, 0], .0022, .0022, 4, [.36, .37, .36], MAT.PLAIN, false);
   const anchor = new MeshBuilder();
   anchor.box(0, .5, 0, 4, 1, 7, [.40, .42, .38]);
-  return { ...meshes, prisonBalloon: balloon.build(), prisonCable: cable.build(), prisonAnchor: anchor.build() };
+  const rubble = new MeshBuilder();
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 5; i++) {
+      rubble.push(chain(T(side * (8 + i * 1.2), 0, Math.sin(i * 2) * 2.5), RY(side * i * .4)));
+      rubble.box(0, .4 + i * .1, 0, 2.9, .8 + i * .2, 2.3, stone);
+      rubble.pop();
+    }
+  }
+  return { ...meshes, prisonRubble: rubble.build(), prisonBalloon: balloon.build(), prisonCable: cable.build(), prisonAnchor: anchor.build() };
 }
 
 function merchantShip() {

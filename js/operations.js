@@ -27,6 +27,7 @@ export class OperationsMission extends FactoryRaid {
     if(this.key==='intercept') { x=this.quickStart?-3200:-3000; z=this.quickStart?7800:3500; hdg=-Math.PI/2; alt=1450; }
     if(this.key==='rescue') { x=-6800; z=this.quickStart?3400:6000; hdg=0; alt=550; speed=105; }
     if(prison) {
+      x = this.target.halls[0].x;
       z = this.quickStart ? this.target.z - 2900 : 1700;
       alt = sim.world.groundAt(x, z) + (this.quickStart ? 85 : 145);
       speed = 120;
@@ -39,10 +40,6 @@ export class OperationsMission extends FactoryRaid {
     this.route = strike ? [{name:this.target.name,x:this.target.x,z:this.target.z,agl:['convoy','norway','fjord'].includes(this.key)?30:85}] : this.bomberRoute;
     this.escapeRoute = [{ name: ['convoy','norway','fjord'].includes(this.key)?'ESCAPE WEST — CLEAR THE SHIPPING':'CLEAR THE COAST — RETURN NORTH',
       x:['convoy','norway','fjord'].includes(this.key)?this.target.x-5500:-11000,z:['convoy','norway','fjord'].includes(this.key)?800:1200,agl:60 }];
-    if(prison) {
-      this.phaseText = 'FLY OVER THE PRISON COMPOUND';
-      this.escapeRoute = [{name: 'CLEAR THE SOUTHERN EDGE', x: this.target.x, z: this.target.z + 1450, agl: 85}];
-    }
     this.shot='air-starboard';
     sim.radio(sim.playerTeam, `${this.title}: ${this.spec.brief}`, 'control', `${this.key}_intro`);
   }
@@ -86,7 +83,6 @@ export class OperationsMission extends FactoryRaid {
   get wingOrderLabel() { return this.sim.playerGroup.order.toUpperCase(); }
   get groundTargets() { return [...this.target.halls,...this.target.guns,...this.target.protected]; }
   get waypoint() {
-    if(this.key==='prison') return this.approached ? this.escapeRoute[0] : this.route[0];
     if(['convoy','precision','norway'].includes(this.key)) return this.escaped||this.hits>0?this.escapeRoute[0]:this.route[0];
     if(this.key==='intercept') return {name:'INTERCEPT THE BOMBERS BEFORE RELEASE',x:this.leadBomber?.pos.x??this.target.x,z:this.leadBomber?.pos.z??this.target.z,agl:1100};
     const b=this.guardBomber;
@@ -96,7 +92,6 @@ export class OperationsMission extends FactoryRaid {
   get guardBomber() { const b=this.bombers.filter(b=>b.alive&&!this.recovered.has(b)); return b.sort((a,b)=>a.hp/a.type.hp-b.hp/b.type.hp)[0]; }
   get defenceState() { return this.sim.time<this.underFireUntil?'INCOMING FIRE — BREAK!':`${this.interceptors.filter(a=>a.alive).length} INTERCEPTORS · ${this.activeGuns} AA GUNS`; }
   get statusText() {
-    if(this.key==='prison') return this.approached ? 'COMPOUND IDENTIFIED' : 'LOOK FOR THE WALLED COURTYARD';
     if(this.key==='convoy') return `${this.target.halls.filter(t=>!t.alive&&!t.escort).length}/2 SUNK · ${this.torpedoReleaseStatus(this.sim.player)}`;
     if(this.key==='norway') return `${this.target.halls.filter(t=>!t.alive&&!t.escort).length}/${this.target.halls.filter(t=>!t.escort).length} MERCHANTS SUNK · ${this.sim.player.bombs} ROCKETS`;
     if(this.key==='precision') return `${this.playerHits} BOMB HITS · HOUSING ${this.collateral?'HIT':'CLEAR'} · B RELEASE`;
@@ -302,12 +297,6 @@ export class OperationsMission extends FactoryRaid {
   makeDebrief(won) {
     const p=this.sim.player, living=this.bombers.filter(b=>b.alive||this.recovered.has(b)).length;
     const integrity=Math.round(Math.max(0,p.hp/p.type.hp)*100), wingmen=this.flight.filter(a=>a!==p&&a.alive).length;
-    if(this.key==='prison') {
-      const rating = won ? Math.round(80 + integrity / 10 + wingmen / 3 * 10) : 0;
-      return { totalScore: rating * 10, grade: won ? (rating >= 90 ? 'S' : 'A') : 'D', rating,
-        rows: [['COMPOUND OVERFLIGHT', this.approached ? 'COMPLETE' : 'PENDING'],
-          ['WINGMEN SURVIVING', `${wingmen}/3`], ['AIRCRAFT REMAINING', `${integrity}%`]] };
-    }
     const rating=clamp(Math.round((won?40:0)+(this.bombers.length?(['intercept'].includes(this.key)?this.stoppedBombers/6:living/this.bombers.length)*40:Math.min(1,this.hits||this.playerHits)*40)+integrity*.1+wingmen/3*10),0,100);
     const totalScore=Math.round((won?1000:0)+(this.key==='intercept'?this.stoppedBombers*1000:this.recovered.size*1200)+this.target.halls.filter(t=>!t.alive).length*600+this.sim.playerStats.kills*150+wingmen*200+integrity*3);
     return {totalScore,grade:!won?'D':rating>=90?'S':rating>=75?'A':rating>=60?'B':'C',rating,integrity,wingmen,
@@ -318,16 +307,6 @@ export class OperationsMission extends FactoryRaid {
     if(this.complete)return;
     const sim=this.sim,p=sim.player,t=sim.time;
     if(!p.alive) {this.failureTime??=t;if(t-this.failureTime>3)this.finish(false,'Your aircraft was lost. Retry the sortie.');return;}
-    if(this.key==='prison') {
-      const dx = p.pos.x - this.target.x, dz = p.pos.z - this.target.z;
-      if(!this.approached && Math.hypot(dx, dz) < 200) {
-        this.approached = true;
-        this.phaseText = 'COMPOUND IN SIGHT — CLEAR THE DISTRICT';
-        sim.radio(sim.playerTeam, 'NAVIGATOR: That is the prison. Continue past the town.', 'control');
-      }
-      if(this.approached && dz >= 1100) this.finish(true, 'Prison compound identified. The flight cleared the town.');
-      return;
-    }
     this.shot=this.key==='precision'&&this.lastDrop!==null&&t-this.lastDrop<18?'rear':Math.floor(t/12)%2?'air-port':'air-starboard';
     if(['convoy','precision','norway'].includes(this.key)) {
       const d=Math.hypot(p.pos.x-this.target.x,p.pos.z-this.target.z);

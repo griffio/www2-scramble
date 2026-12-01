@@ -13,6 +13,10 @@ export const districtRoads = [
 ];
 
 export const districtTracks = [860, 874, 888];
+export const districtBreaches = [
+  { name: 'NORTH WALL', dx: -64, dz: -107 },
+  { name: 'SOUTH WALL', dx: 0, dz: 107 },
+];
 export const districtBalloons = [
   [-455, -950, 112], [-210, -865, 86], [185, -985, 116], [460, -885, 142],
   [-310, -455, 133], [275, -602, 105], [915, -465, 156], [915, 110, 116],
@@ -27,20 +31,29 @@ export const districtBuildings = {
   prisonCell: { w: 29, d: 131, h: 17, roof: 5, wallColor: [.52, .51, .47], roofColor: [.20, .24, .27], storeys: 4 },
   prisonGate: { w: 42, d: 23, h: 13, roof: 4, wallColor: [.61, .58, .51], roofColor: [.22, .25, .28], storeys: 2 },
   prisonWall: { w: 214, d: 4, h: 8 },
+  prisonBreach: { w: 28, d: 4, h: 8 },
   prisonWatch: { w: 10, d: 10, h: 16 },
   prisonTower: { w: 13, d: 13, h: 42 },
   prisonStack: { w: 8, d: 8, h: 34 },
 };
 
+// Cut each target section out of its continuous wall. The remaining masonry stays in place.
+const districtWallLengths = Object.fromEntries(districtBreaches.flatMap(({ dx, dz }) => {
+  const half = districtBuildings.prisonBreach.w / 2;
+  return [[`prisonWall${dz}Left`, 107 + dx - half], [`prisonWall${dz}Right`, 107 - dx - half]];
+}));
+for (const [key, w] of Object.entries(districtWallLengths)) districtBuildings[key] = { ...districtBuildings.prisonWall, w };
+
 export function placePrisonDistrict(world) {
   const { x, y, z } = PRISON_SITE;
   const rnd = mulberry32(19440218);
   const obstacles = [];
-  const building = (key, dx, dz, quarterTurn = false) => {
-    const { w, d, h, roof = 0 } = districtBuildings[key];
+  const building = (key, dx, dz, quarterTurn = false, protectedName = null) => {
+    const { w, d, h, roof = 0, storeys } = districtBuildings[key];
     const overhang = roof ? .35 : 0;
     world.add(key, x + dx, z + dz, quarterTurn ? Math.PI / 2 : 0, 1, y);
-    obstacles.push({ x: x + dx, y, z: z + dz, h: h + roof, alive: true,
+    obstacles.push({ x: x + dx, y, z: z + dz, h: h + roof, alive: true, protectedName,
+      roof: roof ? { rise: roof, hip: storeys > 2, ridgeAlongX: quarterTurn === (key === 'prisonCell') } : null,
       halfWidth: (quarterTurn ? d : w) / 2 + overhang, halfDepth: (quarterTurn ? w : d) / 2 + overhang });
   };
 
@@ -51,13 +64,16 @@ export function placePrisonDistrict(world) {
     world.add('prisonAnchor', x + dx, z + dz, 0, 1, y);
   }
 
-  building('prisonWall', 0, -107);
-  building('prisonWall', 0, 107);
+  for (const { dz } of districtBreaches) {
+    const left = `prisonWall${dz}Left`, right = `prisonWall${dz}Right`;
+    building(left, -107 + districtBuildings[left].w / 2, dz);
+    building(right, 107 - districtBuildings[right].w / 2, dz);
+  }
   building('prisonWall', -107, 0, true);
   building('prisonWall', 107, 0, true);
   for (const dx of [-107, 107]) {
     for (const dz of [-107, 107]) building('prisonWatch', dx, dz);
-    building('prisonCell', dx * .48, 12);
+    building('prisonCell', dx * .48, 12, false, 'CELL BLOCK');
   }
   building('prisonGate', 0, -105);
 
@@ -82,11 +98,11 @@ export function placePrisonDistrict(world) {
           // Leave the broad approach street and occasional yards open.
           if ((row < 3 && Math.abs(dx) < 34) || rnd() < .12) continue;
           const key = rnd() < .68 ? 'prisonTerrace' : 'prisonShop';
-          building(key, dx, edge, edge > mz && rnd() < .5);
+          building(key, dx, edge, edge > mz && rnd() < .5, 'OCCUPIED BUILDING');
         }
       }
       for (const dx of [west + 43, east - 43]) {
-        building('prisonFlats', dx, mz + (rnd() - .5) * 35);
+        building('prisonFlats', dx, mz + (rnd() - .5) * 35, false, 'OCCUPIED BUILDING');
       }
     }
   }

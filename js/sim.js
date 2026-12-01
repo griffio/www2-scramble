@@ -7,6 +7,7 @@ import { Pilot, leadPoint } from './ai.js';
 import { TYPES, GUNS, BOMBS } from './types.js';
 import { FactoryRaid } from './factory-raid.js';
 import { OperationsMission } from './operations.js';
+import { PrisonMission } from './prison.js';
 import { FjordMission } from './fjord.js';
 import { OPERATIONS } from './scenarios.js';
 import { TEAM, worldToField, fieldToWorld } from './world.js';
@@ -17,6 +18,50 @@ const GUN_KINDS = ['cannon', 'mg', 'hmg', 'gunner', 'aa'];
 const GUN_IDX = Object.fromEntries(GUN_KINDS.map((k, i) => [k, i]));
 const _a = new V3(), _b = new V3(), _c = new V3(), _d = new V3();
 const rnd = Math.random;
+
+function boxEntry(x, y, z, dx, dy, dz, box) {
+  let enter = 0, leave = 1;
+  for (const [origin, delta, low, high] of [
+    [x, dx, box.x - box.halfWidth, box.x + box.halfWidth],
+    [y, dy, box.y, box.y + box.h],
+    [z, dz, box.z - box.halfDepth, box.z + box.halfDepth],
+  ]) {
+    if (Math.abs(delta) < 1e-9) {
+      if (origin < low || origin > high) return Infinity;
+      continue;
+    }
+    const a = (low - origin) / delta, b = (high - origin) / delta;
+    enter = Math.max(enter, Math.min(a, b));
+    leave = Math.min(leave, Math.max(a, b));
+    if (enter > leave) return Infinity;
+  }
+  if (box.roof) {
+    // Clip against the same gable or hip slopes that define the roof mesh.
+    const { ridgeAlongX, rise, hip } = box.roof;
+    const along = ridgeAlongX ? x - box.x : z - box.z;
+    const across = ridgeAlongX ? z - box.z : x - box.x;
+    const dAlong = ridgeAlongX ? dx : dz, dAcross = ridgeAlongX ? dz : dx;
+    const halfAlong = ridgeAlongX ? box.halfWidth : box.halfDepth;
+    const halfAcross = ridgeAlongX ? box.halfDepth : box.halfWidth;
+    const edgeRise = rise + .2, crossSlope = edgeRise / halfAcross;
+    const ridgeEnd = (halfAlong - .35) * .55;
+    const endSlope = edgeRise / (halfAlong - ridgeEnd);
+    const planes = [[across, dAcross, crossSlope, 0]];
+    if (hip) planes.push([along, dAlong, endSlope, ridgeEnd]);
+    for (const [offset, delta, slope, ridge] of planes) {
+      for (const side of [-1, 1]) {
+        const height = y - box.y - box.h + slope * (side * offset - ridge);
+        const rate = dy + slope * side * delta;
+        if (Math.abs(rate) < 1e-9) {
+          if (height > 0) return Infinity;
+        } else if (rate > 0) leave = Math.min(leave, -height / rate);
+        else enter = Math.max(enter, -height / rate);
+        if (enter > leave) return Infinity;
+      }
+    }
+  }
+  return enter;
+}
 
 export const DIFFICULTY = {
   easy: { enemySkill: [0.15, 0.4], friendSkill: [0.55, 0.85], playerDmg: 0.45, flakErr: 1.6, raidEvery: 170 },
@@ -96,6 +141,7 @@ export class Sim {
     this.noPlayer = noPlayer;
     if (world.scenario === 'factory') this.mission = new FactoryRaid(this, { start: raidStart });
     else if (world.scenario === 'fjord') this.mission = new FjordMission(this, { start: raidStart });
+    else if (world.scenario === 'prison') this.mission = new PrisonMission(this, { start: raidStart });
     else if (OPERATIONS.includes(world.scenario)) this.mission = new OperationsMission(this, { start: raidStart });
     else this.opening();
   }
@@ -341,18 +387,27 @@ export class Sim {
       this.ev({ t: 'gun', ac, kind: vd.kind, x: ac.pos.x, y: ac.pos.y, z: ac.pos.z });
     }
     ac.bombCool -= dt;
-    if (ctl.bomb && ac.bombs > 0 && ac.bombCool <= 0 && ac.state === 'air' && this.mission?.canReleaseWeapon?.(ac) !== false) {
+    const release = ctl.bomb && (!this.mission?.singleBombRelease || !ac.bombTrigger);
+    ac.bombTrigger = ctl.bomb;
+    if (release && ac.bombs > 0 && ac.bombCool <= 0 && ac.state === 'air' && this.mission?.canReleaseWeapon?.(ac) !== false) {
       ac.bombCool = T.bombKind === 'rocket25' ? .14 : .18;
-      const rack=geom?.hardpoints||[],rackIndex=rack.length?((T.bombs-ac.bombs)%rack.length+rack.length)%rack.length:0;
-      const hp = rack.length ? rack[rackIndex] : { x: 0, y: -1, z: 0, kind: T.bombKind };
+      this.bombs.push(this.bombLaunch(ac));
       ac.bombs--;
-      qrot(ac.q, hp.x, hp.y - 0.3, hp.z, _a);
-      const kind = hp.kind || T.bombKind;
-      const direction = kind === 'rocket25' ? BOMBS.rocket25.velocity : 0;
-      this.bombs.push({ x: ac.pos.x + _a.x, y: ac.pos.y + _a.y, z: ac.pos.z + _a.z, vx: ac.vel.x + ac.fwd.x * direction, vy: ac.vel.y + ac.fwd.y * direction - (direction ? 0 : 1), vz: ac.vel.z + ac.fwd.z * direction, kind, rocket: kind === 'rocket25', team: ac.team, owner: ac, t: 0, delay: T.bombDelay || 0 });
       this.ev({ t: 'bombdrop', ac });
       this.mission?.bombDropped(ac);
     }
+  }
+
+  bombLaunch(ac) {
+    const type = ac.type, rack = type.geom?.hardpoints || [];
+    const index = rack.length ? ((type.bombs - ac.bombs) % rack.length + rack.length) % rack.length : 0;
+    const hp = rack[index] || { x: 0, y: -1, z: 0, kind: type.bombKind };
+    qrot(ac.q, hp.x, hp.y - .3, hp.z, _a);
+    const kind = hp.kind || type.bombKind, rocket = kind === 'rocket25';
+    const push = rocket ? BOMBS.rocket25.velocity : 0;
+    return { x: ac.pos.x + _a.x, y: ac.pos.y + _a.y, z: ac.pos.z + _a.z,
+      vx: ac.vel.x + ac.fwd.x * push, vy: ac.vel.y + ac.fwd.y * push - (rocket ? 0 : 1),
+      vz: ac.vel.z + ac.fwd.z * push, kind, rocket, team: ac.team, owner: ac, t: 0, delay: type.bombDelay || 0 };
   }
 
   // defensive gunners on bombers
@@ -531,6 +586,13 @@ export class Sim {
         }
       }
       if (hit) { B.remove(i); continue; }
+      const contact = this.traceStructures(x0, y0, z0, sx, sy, sz);
+      if (contact) {
+        const kind = GUN_KINDS[B.kind[i]], { target, t } = contact;
+        if (GUNS[kind].structDmg > 0) this.mission.bulletHitStructure(target, B.owner[i]);
+        this.ev({ t: 'hit', x: x0 + sx * t, y: y0 + sy * t, z: z0 + sz * t, struct: true, targetKind: target.kind, kind });
+        B.remove(i); continue;
+      }
       // vs ground / water / structures
       if (y1 < 260) {
         const gh = world.heightAt(x1, z1);
@@ -598,6 +660,41 @@ export class Sim {
     this.radio(1 - f.team, `PARKED ${TYPES[type].short} DESTROYED AT ${f.name}`, 'good', 'parked_kill');
   }
 
+  traceStructures(x, y, z, dx, dy, dz) {
+    const bounds = this.mission?.projectileBounds;
+    if (!bounds || boxEntry(x, y, z, dx, dy, dz, bounds) === Infinity) return null;
+    const minX = Math.min(x, x + dx), maxX = Math.max(x, x + dx);
+    const minZ = Math.min(z, z + dz), maxZ = Math.max(z, z + dz);
+    let target = null, t = Infinity;
+    for (const box of this.mission.target.obstacles) {
+      if (!box.alive || maxX < box.x - box.halfWidth || minX > box.x + box.halfWidth ||
+        maxZ < box.z - box.halfDepth || minZ > box.z + box.halfDepth) continue;
+      const entry = boxEntry(x, y, z, dx, dy, dz, box);
+      if (entry < t) { target = box; t = entry; }
+    }
+    return target ? { target, t } : null;
+  }
+
+  advanceBomb(b, dt) {
+    b.vy -= G * dt;
+    const dx = b.vx * dt, dy = b.vy * dt, dz = b.vz * dt;
+    const contact = this.traceStructures(b.x, b.y, b.z, dx, dy, dz);
+    const fraction = contact?.t ?? 1;
+    b.x += dx * fraction; b.y += dy * fraction; b.z += dz * fraction;
+    if (contact) { b.surface = contact.target; return b.y; }
+    const ground = this.world.heightAt(b.x, b.z);
+    return b.y <= Math.max(ground, 0) ? ground : null;
+  }
+
+  predictBombImpact(ac) {
+    const b = this.bombLaunch(ac);
+    for (let i = 0; i < 20 / SIM_DT; i++) {
+      const surfaceY = this.advanceBomb(b, SIM_DT);
+      if (surfaceY !== null) { b.y = Math.max(0, surfaceY); return b; }
+    }
+    return null;
+  }
+
   stepBombs(dt) {
     for (let i = this.bombs.length - 1; i >= 0; i--) {
       const b = this.bombs[i];
@@ -644,10 +741,8 @@ export class Sim {
         if (b.fuse <= 0) { this.bombs.splice(i, 1); this.bombImpact(b, b.groundY); }
         continue;
       }
-      b.vy -= G * dt;
-      b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
-      const gh = this.world.heightAt(b.x, b.z);
-      if (b.y <= Math.max(gh, 0)) {
+      const gh = this.advanceBomb(b, dt);
+      if (gh !== null) {
         if (b.kind === 'torpedo18' && gh <= 0) {
           const speed = Math.hypot(b.vx, b.vz) || 1;
           b.running = true; b.y = 0.1; b.vy = 0; b.vx *= 45 / speed; b.vz *= 45 / speed;
@@ -670,7 +765,7 @@ export class Sim {
     const y = Math.max(gh, 0);
     this.ev({ t: 'explode', x: b.x, y, z: b.z, size: 2.4, kind: water ? 'water' : 'bomb' });
     if (water) return;
-    this.mission?.bombDetonated(b);
+    this.mission?.bombDetonated(b, y);
     const f = this.world.inField(b.x, b.z);
     let hitAny = false;
     // structures
@@ -696,7 +791,7 @@ export class Sim {
         if (Math.hypot(px - b.x, pz - b.z) < B.radius * 0.8) this.destroyParked(f, p, b.owner);
       }
     }
-    if (!f || !this.world.onRunway(b.x, b.z)) this.addCrater(b.x, gh, b.z, 0.8);
+    if (!b.surface && (!f || !this.world.onRunway(b.x, b.z))) this.addCrater(b.x, gh, b.z, 0.8);
     // aircraft on / near the ground
     for (const e of this.aircraft) {
       if (!e.alive || e.team === b.team) continue;

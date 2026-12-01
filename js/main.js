@@ -100,7 +100,7 @@ class Game {
     }
     R.addMesh('propdisc', b.build(), 96);
     for (const k in M.statics) {
-      const dyn = ['objective', 'housing', 'ship', 'destroyer', 'submarine', 'rocket25', 'torpedo18', 'factoryHall', 'factoryRuin', 'bomb500', 'bomb250', 'parachute', 'debris', 'hangar', 'hangarRuin', 'tower', 'fuelTank', 'flakGun', 'lightAA', 'crater', 'wreck'].includes(k);
+      const dyn = ['objective', 'housing', 'prisonBreach', 'prisonRubble', 'ship', 'destroyer', 'submarine', 'rocket25', 'torpedo18', 'factoryHall', 'factoryRuin', 'bomb500', 'bomb250', 'parachute', 'debris', 'hangar', 'hangarRuin', 'tower', 'fuelTank', 'flakGun', 'lightAA', 'crater', 'wreck'].includes(k);
       R.addMesh('s:' + k, M.statics[k], dyn ? 64 : 512, !dyn);
     }
     // permanent static scenery (landmarks, airfield clutter): uploaded once
@@ -260,7 +260,7 @@ class Game {
     $('#end h1').textContent = won ? 'VICTORY' : 'DEFEAT';
     $('#end .sub').textContent = won ? 'The Luftwaffe airfield is in ruins and their squadrons are destroyed.' : 'Hawkinge has been knocked out. The Luftwaffe rules the Channel skies today.';
     if (this.sim.mission) {
-      $('#end h1').textContent = won ? 'RAID COMPLETE' : this.sim.player?.alive ? 'TARGET MISSED' : 'AIRCRAFT LOST';
+      $('#end h1').textContent = this.sim.mission.resultTitle ?? (won ? 'RAID COMPLETE' : this.sim.player?.alive ? 'TARGET MISSED' : 'AIRCRAFT LOST');
       const halls = this.sim.mission.target.halls.filter((h) => !h.alive).length;
       $('#end .sub').textContent = this.sim.mission.spec ? this.sim.mission.reason : `${this.sim.mission.reason} ${halls} factory halls destroyed.`;
     }
@@ -274,7 +274,7 @@ class Game {
     if (this.sim.mission) {
       const mission = this.sim.mission, d = mission.debrief || mission.makeDebrief(won);
       this.score = d.totalScore;
-      const key = `scramble.raidBest.${mission.spec ? mission.key + '.' : ''}${this.sim.difficulty}.${mission.quickStart ? 'coast' : 'full'}`;
+      const key = `scramble.raidBest.${mission.spec ? (mission.spec.recordKey ?? mission.key) + '.' : ''}${this.sim.difficulty}.${mission.quickStart ? 'coast' : 'full'}`;
       const stored = Number(localStorage.getItem(key));
       const previous = Number.isFinite(stored) && stored > 0 ? stored : 0;
       const best = Math.max(previous, won ? d.totalScore : 0);
@@ -292,7 +292,7 @@ class Game {
     }
     $('#end').classList.remove('hidden'); $('#respawn').classList.add('hidden');
     if (this.sim.mission) { this.audio.stopVoice?.(); this.say(this.sim.mission.resultVoice); }
-    this.audio.ui(won && !(this.sim.mission?.returnHome && !this.sim.player.alive) ? 'victory' : 'defeat');
+    if (!this.sim.mission?.partial) this.audio.ui(won && !(this.sim.mission?.returnHome && !this.sim.player.alive) ? 'victory' : 'defeat');
     this.input.unlock();
   }
 
@@ -1068,7 +1068,11 @@ class Game {
     // ---- airfield structures, guns, craters, wrecks, bombs, parachutes
     const M = (k) => this.batch(R.meshes['s:' + k]);
     const sx = (b, x, y, z, s, q) => this.put(b, x - cx, y - cy, z - cz, s, q.x, q.y, q.z, q.w);
-    const statics = this.dynStatics || (this.dynStatics = ['objective', 'housing', 'ship', 'destroyer', 'submarine', 'rocket25', 'torpedo18', 'factoryHall', 'factoryRuin', 'hangar', 'hangarRuin', 'tower', 'fuelTank', 'flakGun', 'lightAA', 'crater', 'wreck', 'bomb500', 'bomb250', 'parachute']);
+    const statics = this.dynStatics || (this.dynStatics = ['objective', 'housing', 'prisonBreach', 'prisonRubble', 'ship', 'destroyer', 'submarine', 'rocket25', 'torpedo18', 'factoryHall', 'factoryRuin', 'hangar', 'hangarRuin', 'tower', 'fuelTank', 'flakGun', 'lightAA', 'crater', 'wreck', 'bomb500', 'bomb250', 'parachute']);
+    if (world.scenario === 'prison') {
+      _q.setAxisAngle(0, 1, 0, 0);
+      for (const wall of world.operationTarget.halls) sx(M(wall.alive ? 'prisonBreach' : 'prisonRubble'), wall.x, wall.y, wall.z, 1, _q);
+    }
     for (const t of world.targets) {
       if (t.kind === 'runway') continue;
       _q.setAxisAngle(0, 1, 0, t.yaw);
@@ -1249,6 +1253,7 @@ class Game {
     qrot(cam.q, 1, 0, 0, S.camRight); qrot(cam.q, 0, 1, 0, S.camUp);
     S.mouseAim = this.mouseAim;
     S.needClick = this.state === 'play' && this.mouseAim && !this.input.mouse.locked && !this.paused && !!p && p.alive && !this.autopilot;
+    S.ccip = S.ccipHint = null;
     if (p && p.alive) {
       S.relP.set(p.rp.x - cam.pos.x, p.rp.y - cam.pos.y, p.rp.z - cam.pos.z);
       const ca = Math.cos(this.aimPitch);
@@ -1258,11 +1263,16 @@ class Game {
       if (t && t.alive) { leadPoint(p, t, GUNS[p.type.volleys[0].kind].v, S.lead); S.targetDist = p.pos.dist(t.pos); } else S.target = null;
       // bomb impact predictor
       if (p.bombs > 0 && p.state === 'air' && p.type.bombKind !== 'torpedo18' && p.type.bombKind !== 'rocket25') {
-        let x = p.pos.x, y = p.pos.y, z = p.pos.z, vy = p.vel.y - 1;
-        const vx = p.vel.x, vz = p.vel.z;
-        for (let i = 0; i < 400; i++) { const dt2 = 0.05; vy -= G * dt2; x += vx * dt2; y += vy * dt2; z += vz * dt2; if (y < this.world.groundAt(x, z)) break; }
-        S.ccip = S.ccipV || (S.ccipV = new V3()); S.ccip.set(x, this.world.groundAt(x, z), z);
-      } else S.ccip = null;
+        if (sim.mission?.assessBomb) {
+          S.ccip = sim.predictBombImpact(p);
+          if (S.ccip) S.ccipHint = sim.mission.assessBomb(S.ccip);
+        } else {
+          let x = p.pos.x, y = p.pos.y, z = p.pos.z, vy = p.vel.y - 1;
+          const vx = p.vel.x, vz = p.vel.z;
+          for (let i = 0; i < 400; i++) { const dt2 = 0.05; vy -= G * dt2; x += vx * dt2; y += vy * dt2; z += vz * dt2; if (y < this.world.groundAt(x, z)) break; }
+          S.ccip = S.ccipV || (S.ccipV = new V3()); S.ccip.set(x, this.world.groundAt(x, z), z);
+        }
+      }
       S.serviceT = p.state === 'ground' && p.speed < 3 && p.landedAt !== undefined ? p.serviceT || 0 : 0;
       S.towWait = p.towWait;
       S.outOfBounds = Math.abs(p.pos.x) > MAP_HALF || Math.abs(p.pos.z) > MAP_HALF;

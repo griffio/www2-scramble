@@ -49,35 +49,127 @@ for(const key of OPERATIONS) {
 }
 console.log('PASS: selectable missions, manual aircraft, orders, cameras and fresh starts');
 
-// Fly both prison approaches through the real flight model at a steady survey height.
-for (const start of ['coast', 'runway']) {
-  const s = fresh('prison', start), m = s.mission, p = s.player;
-  const surveyY = p.pos.y;
-  while (!s.result && s.time < 180) {
+// Both entry points can fly a clean run and release from the shared impact cue.
+function prisonRelease(s, wall) {
+  const p = s.player, m = s.mission, altitude = p.pos.y, deadline = s.time + 180;
+  while (p.alive && p.pos.z < wall.z && s.time < deadline) {
     const trim = 16 * DEG * (p.type.vs / p.speed) ** 2;
-    const climb = clamp((surveyY - p.pos.y) * .16, -8, 8);
-    const pitch = trim + Math.atan2(climb, p.speed);
-    p.ctl.pitch = clamp((pitch - p.pitchAngle) * 4 - p.w.x * .25, -.5, .6);
+    const climb = clamp((altitude - p.pos.y) * .16, -8, 8);
+    p.ctl.pitch = clamp((trim + Math.atan2(climb, p.speed) - p.pitchAngle) * 4 - p.w.x * .25, -.5, .6);
     p.ctl.throttle = clamp(.50 + (120 - p.speed) * .035, .08, 1);
+    if (p.pos.z > wall.z - 700) {
+      const impact = s.predictBombImpact(p), cue = impact && m.assessBomb(impact);
+      if (cue?.wall === wall && !cue.damage.length && Math.abs(impact.z - wall.z) < 4) {
+        const previous = m.playerDrops;
+        p.ctl.bomb = true;
+        tick(s);
+        p.ctl.bomb = false;
+        assert.equal(m.playerDrops, previous + 1);
+        for (let i = 0; s.bombs.length && i < 600; i++) tick(s);
+        assert.equal(wall.alive, false);
+        assert.equal(m.damagedBuildings.size, 0);
+        return;
+      }
+    }
     tick(s);
   }
-  assert.equal(s.result?.winner, 0, `${start} prison fly-through: ${m.reason}`);
+  assert.fail(`No clear release at ${wall.name}`);
+}
+
+for (const start of ['coast', 'runway']) {
+  const s = fresh('prison', start), m = s.mission, p = s.player;
+  prisonRelease(s, m.target.halls[0]);
   assert.ok(m.flight.every(a => a.alive), `${start} formation clears the skyline`);
-  assert.equal(m.playerDrops, 0);
+  assert.equal(m.hits, 1);
+  assert.equal(s.result, null, 'one breach leaves time to circle');
+  if (start === 'coast') {
+    const south = m.target.halls[1];
+    // Set up a separate pass and confirm the other approach using the flight controls.
+    p.placeInAir(south.x, south.y + 85, south.z - 1000, Math.PI, 120);
+    p.q.setHPR(Math.PI, 16 * DEG * (p.type.vs / 120) ** 2, 0);
+    p.updateBasis();
+    prisonRelease(s, south);
+    assert.equal(m.hits, 2);
+    assert.equal(s.result, null, 'two breaches still require withdrawal');
+  }
+  p.pos.x = m.escapeRoute[0].x - 20;
+  m.step();
+  assert.equal(m.escaped, true);
+  assert.equal(s.result?.winner, start === 'coast' ? 0 : 1);
+  assert.equal(m.resultTitle, start === 'coast' ? 'RAID COMPLETE' : 'PARTIAL SUCCESS');
 }
 {
-  const s = fresh('prison'), p = s.player;
-  const wall = s.mission.target.obstacles.find(a => a.halfWidth > 100);
-  p.pos.set(wall.x + wall.halfWidth - 10, wall.y + wall.h + 2, wall.z);
+  const s = fresh('prison'), m = s.mission, p = s.player;
+  const wall = m.target.halls[0];
+  p.pos.set(wall.x, wall.y + wall.h + 2, wall.z);
   p.agl = wall.h + 2;
   s.collisions();
   assert.equal(p.alive, true, 'aircraft clears the wall above its coping');
   p.pos.y -= 4;
   p.agl -= 4;
   s.collisions();
-  assert.equal(p.alive, false, 'collider reaches the visible end of the wall');
+  assert.equal(p.alive, false, 'the intact target wall is solid');
+  const freshSim = fresh('prison');
+  const player = freshSim.player, target = freshSim.mission.target.halls[0];
+  const bomb = { x: target.x, y: target.y + target.h + 3, z: target.z, vy: -20, vx: 0, vz: 0,
+    t: 0, owner: player, team: player.team, kind: 'bomb500' };
+  freshSim.bombs.push(bomb);
+  freshSim.stepBombs(.5);
+  assert.equal(bomb.surface, target, 'swept bomb contacts the intact wall');
+  assert.equal(target.alive, false);
+  player.pos.set(target.x, target.y + 2, target.z);
+  player.agl = 2;
+  freshSim.collisions();
+  assert.equal(player.alive, true, 'the gap removes the wall collider');
+  freshSim.bombImpact({ ...bomb, surface: undefined }, target.y);
+  assert.equal(freshSim.mission.hits, 1, 'another detonation cannot count the same breach twice');
+  freshSim.world.resetTargets();
+  assert.ok(freshSim.world.operationTarget.halls.every(t => t.alive), 'retry restores both wall sections');
 }
-console.log('PASS: full and quick prison fly-throughs, with visible wall bounds');
+{
+  const s = fresh('prison'), m = s.mission, p = s.player;
+  const cell = m.target.protected.find(t => t.protectedName === 'CELL BLOCK');
+  p.placeInAir(cell.x, cell.y + 85, cell.z - 420, Math.PI, 120);
+  const impact = s.predictBombImpact(p);
+  assert.equal(impact.surface, cell, 'the cue stops at the roof before the ground');
+  assert.equal(m.assessBomb(impact).text, 'PROTECTED BUILDING');
+  p.ctl.bomb = true;
+  s.weapons(p, SIM_DT);
+  while (s.bombs.length) s.stepBombs(SIM_DT);
+  assert.equal(m.hits, 0);
+  assert.ok(m.damagedBuildings.has(cell));
+  assert.match(m.lastStrike.text, /CELL BLOCK HIT/);
+  m.step();
+  assert.equal(s.result.winner, 1);
+  assert.equal(m.resultTitle, 'PROTECTED BUILDING HIT');
+}
+{
+  const s = fresh('prison'), m = s.mission, p = s.player, [wall] = m.target.halls;
+  const near = { x: wall.x, y: wall.y, z: wall.z - wall.halfDepth - 16, kind: 'bomb500', owner: p, team: p.team };
+  assert.equal(m.assessBomb(near).wall, undefined, 'a bomb beyond the breach window misses');
+  s.bombImpact(near, near.y);
+  assert.match(m.lastStrike.text, /NEAR MISS/);
+  s.bullets.add(wall.x, wall.y + 4, wall.z - 10, 0, 0, 900, 0, p.team, p);
+  s.stepBullets(SIM_DT);
+  assert.equal(s.bullets.n, 0, 'cannon shell stops at the wall');
+  assert.equal(wall.alive, true, 'cannon cannot open a breach');
+  const cell = m.target.protected.find(t => t.protectedName === 'CELL BLOCK');
+  s.bullets.add(cell.x, cell.y + 4, cell.z - cell.halfDepth - 10, 0, 0, 900, 0, p.team, p);
+  s.stepBullets(SIM_DT);
+  assert.ok(m.damagedBuildings.has(cell), 'strafing a protected structure counts as collateral');
+}
+{
+  const s = fresh('prison'), p = s.player;
+  p.ctl.bomb = true;
+  for (let i = 0; i < 60; i++) s.weapons(p, SIM_DT);
+  assert.equal(p.bombs, 3, 'holding the release input drops one bomb');
+  p.ctl.bomb = false;
+  s.weapons(p, SIM_DT);
+  p.ctl.bomb = true;
+  s.weapons(p, SIM_DT);
+  assert.equal(p.bombs, 2, 'a second press drops another bomb');
+}
+console.log('PASS: prison wall strikes from both starts, swept roofs and walls, collateral and withdrawal');
 
 // Full bomber routes, releases and recovery use normal AI controls and flight physics.
 for(const key of ['escort','rescue','fortress']) {
