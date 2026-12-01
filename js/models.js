@@ -2,6 +2,7 @@
 // Pure geometry (no DOM / WebGL) - safe to import in Node.
 // Axes: x = right, y = up, -z = forward. Metres.
 import { MeshBuilder, MAT, T, RX, RY, RZ, chain, sub, cross, norm, faceNormal } from './mesh.js';
+import { districtBuildings, districtRoads, districtTracks } from './prison-district.js';
 
 const PI = Math.PI, TAU = PI * 2, DEG = PI / 180;
 const W = [1, 1, 1];
@@ -1699,6 +1700,60 @@ function objectiveBuilding(housing=false) {
   for(const side of [-1,1])for(let x=-12;x<=12;x+=6)for(const y of [4,9])b.box(x,y,side*20.05,2.2,2,.1,[.13,.2,.23],MAT.PLAIN);
   b.box(0,2,20.15,4,4,.2,[.18,.16,.14],MAT.PLAIN);return b.build();
 }
+
+function prisonDistrictModels() {
+  const meshes = {};
+  const stone = [.57, .54, .47], slate = [.24, .27, .29];
+  for (const [key, { w, d, h, roof, wallColor, roofColor, storeys }] of Object.entries(districtBuildings)) {
+    const b = new MeshBuilder();
+    if (roof) {
+      const rotate = key === 'prisonCell';
+      house(b, { w: rotate ? d : w, d: rotate ? w : d, ry: rotate ? PI / 2 : 0,
+        h, rh: roof, wall: wallColor, roof: roofColor, storeys, hip: storeys > 2 });
+    } else if (key === 'prisonStack') {
+      b.cylinder([0, 0, 0], [0, h - 1, 0], w / 2, 2.4, 10, [.47, .31, .24]);
+      b.cylinder([0, h - 1, 0], [0, h, 0], 2.8, 2.8, 10, [.42, .31, .26]);
+    } else {
+      const body = key === 'prisonTower' ? 26 : h - .6;
+      b.box(0, body / 2, 0, w - .5, body, d - .5, stone);
+      b.box(0, body, 0, w, 1.2, d, slate);
+      if (key === 'prisonTower') {
+        b.cylinder([0, body, 0], [0, h, 0], w * .69, 0, 4, slate);
+        for (const side of [-1, 1]) b.box(0, 21, side * d / 2, 3, 5, .2, SC.window);
+      } else if (key === 'prisonWatch') {
+        for (const side of [-1, 1]) b.box(0, h - 2.5, side * d / 2 - side * .15, w * .75, 1.5, .3, SC.window);
+      }
+    }
+    meshes[key] = b.build();
+  }
+
+  const streets = new MeshBuilder();
+  const paving = (x, z, y, w, d, color) => {
+    const left = x - w / 2, right = x + w / 2, near = z - d / 2, far = z + d / 2;
+    streets.quad([left, y, near], [left, y, far], [right, y, far], [right, y, near], color);
+  };
+  for (const { x, z, w, d } of districtRoads) {
+    paving(x, z, .12, w + 4, d + 4, [.43, .42, .39]);
+    paving(x, z, w > d ? .19 : .16, w, d, [.31, .32, .31]);
+  }
+  for (const x of districtTracks) {
+    paving(x, -30, .13, 10, 1910, [.39, .34, .28]);
+    for (let z = -970; z <= 910; z += 6) paving(x, z, .21, 4.2, .85, [.24, .21, .17]);
+    for (const rail of [-1.08, 1.08]) paving(x + rail, -30, .29, .19, 1910, [.19, .21, .22]);
+  }
+  meshes.prisonStreets = streets.build();
+
+  const balloon = new MeshBuilder(), fabric = [.62, .66, .67];
+  balloon.ellipsoid([0, 0, 0], 5.2, 5.9, 14.5, fabric, MAT.PLAIN, 16, 11);
+  balloon.ellipsoid([0, 4.4, 9.5], 1.6, 4.8, 5.4, fabric);
+  balloon.ellipsoid([0, -.4, 10], 8.3, 1.5, 4.8, fabric);
+  const cable = new MeshBuilder();
+  cable.cylinder([0, 0, 0], [0, 1, 0], .0022, .0022, 4, [.36, .37, .36], MAT.PLAIN, false);
+  const anchor = new MeshBuilder();
+  anchor.box(0, .5, 0, 4, 1, 7, [.40, .42, .38]);
+  return { ...meshes, prisonBalloon: balloon.build(), prisonCable: cable.build(), prisonAnchor: anchor.build() };
+}
+
 function merchantShip() {
   const b=new MeshBuilder(), c=[.22,.26,.28];
   // Pointed bow, broad cargo hull, raised bridge and two deck cargo hatches.
@@ -1772,6 +1827,7 @@ export function buildModels() {
     aircraft: { rocketbeau: (() => { const a=beaufighter(true); a.hardpoints=Array.from({length:8},(_,i)=>({x:(i%2?1:-1)*(4.1+Math.floor(i/2)*.42),y:-.85,z:-.4,kind:'rocket25'}));return a; })(), mosquitorp: (() => { const a=mosquito(true); a.hardpoints=Array.from({length:8},(_,i)=>({x:(i%2?1:-1)*(4.1+Math.floor(i/2)*.42),y:-.75,z:-.4,kind:'rocket25'}));return a; })(), boston: alliedAircraft('boston'), b17: alliedAircraft('b17'), p51: alliedAircraft('p51'), torbeau: (() => { const a=beaufighter(); a.hardpoints=[{x:0,y:-1.25,z:0,kind:'torpedo18'}]; return a; })(), spitfire: spitfire(), mosquito: mosquito(), beaufighter: beaufighter(), bf109: bf109(), fw190: fw190(), ju87: ju87(), ju88: ju88() },
     props: { prop3: propeller(3), prop4: propeller(4) },
     statics: {
+      ...prisonDistrictModels(),
       objective: objectiveBuilding(), housing: objectiveBuilding(true), ship: merchantShip(), destroyer: escortDestroyer(), rocket25: rocket25(), submarine: submarine(), torpedo18: torpedo(),
       factoryHall: factoryHall(), factoryRuin: factoryHall(true), factoryOffice: factoryOffice(), factoryChimney: factoryChimney(),
       hangar: hangar(), hangarRuin: hangarRuin(), tower: tower(), fuelTank: fuelTank(), flakBase: flakBase(), flakGun: flakGun(),

@@ -1,0 +1,93 @@
+import { mulberry32 } from './math.js';
+
+// Fictional town on the inland edge of the game's compressed France map.
+export const PRISON_SITE = { x: -7200, z: 18200, y: 42 };
+
+const columns = [-820, -580, -340, -145, 145, 340, 580, 820];
+const rows = [-820, -590, -360, -145, 145, 360, 580, 760];
+
+export const districtRoads = [
+  ...columns.map(x => ({ x, z: -30, w: Math.abs(x) === 145 ? 26 : 15, d: 1595 })),
+  ...rows.map(z => ({ x: 0, z, w: 1655, d: Math.abs(z) === 145 ? 26 : 15 })),
+  { x: 0, z: -489, w: 34, d: 665 },
+];
+
+export const districtTracks = [860, 874, 888];
+export const districtBalloons = [
+  [-455, -950, 112], [-210, -865, 86], [185, -985, 116], [460, -885, 142],
+  [-310, -455, 133], [275, -602, 105], [915, -465, 156], [915, 110, 116],
+];
+
+// Dimensions are shared by the meshes and the aircraft obstacles.
+export const districtBuildings = {
+  prisonTerrace: { w: 17, d: 20, h: 7, roof: 3.5, wallColor: [.65, .47, .36], roofColor: [.33, .26, .23], storeys: 2 },
+  prisonShop: { w: 20, d: 20, h: 10, roof: 3, wallColor: [.69, .64, .53], roofColor: [.25, .29, .32], storeys: 3 },
+  prisonFlats: { w: 28, d: 26, h: 17, roof: 4, wallColor: [.55, .54, .49], roofColor: [.25, .29, .31], storeys: 5 },
+  prisonShed: { w: 44, d: 36, h: 9, roof: 6, wallColor: [.48, .39, .33], roofColor: [.29, .32, .33], storeys: 2 },
+  prisonCell: { w: 29, d: 131, h: 17, roof: 5, wallColor: [.52, .51, .47], roofColor: [.20, .24, .27], storeys: 4 },
+  prisonGate: { w: 42, d: 23, h: 13, roof: 4, wallColor: [.61, .58, .51], roofColor: [.22, .25, .28], storeys: 2 },
+  prisonWall: { w: 214, d: 4, h: 8 },
+  prisonWatch: { w: 10, d: 10, h: 16 },
+  prisonTower: { w: 13, d: 13, h: 42 },
+  prisonStack: { w: 8, d: 8, h: 34 },
+};
+
+export function placePrisonDistrict(world) {
+  const { x, y, z } = PRISON_SITE;
+  const rnd = mulberry32(19440218);
+  const obstacles = [];
+  const building = (key, dx, dz, quarterTurn = false) => {
+    const { w, d, h, roof = 0 } = districtBuildings[key];
+    const overhang = roof ? .35 : 0;
+    world.add(key, x + dx, z + dz, quarterTurn ? Math.PI / 2 : 0, 1, y);
+    obstacles.push({ x: x + dx, y, z: z + dz, h: h + roof, alive: true,
+      halfWidth: (quarterTurn ? d : w) / 2 + overhang, halfDepth: (quarterTurn ? w : d) / 2 + overhang });
+  };
+
+  world.add('prisonStreets', x, z, 0, 1, y);
+  for (const [dx, dz, height] of districtBalloons) {
+    world.add('prisonBalloon', x + dx, z + dz, -.35, 1, y + height);
+    world.add('prisonCable', x + dx, z + dz, 0, height, y);
+    world.add('prisonAnchor', x + dx, z + dz, 0, 1, y);
+  }
+
+  building('prisonWall', 0, -107);
+  building('prisonWall', 0, 107);
+  building('prisonWall', -107, 0, true);
+  building('prisonWall', 107, 0, true);
+  for (const dx of [-107, 107]) {
+    for (const dz of [-107, 107]) building('prisonWatch', dx, dz);
+    building('prisonCell', dx * .48, 12);
+  }
+  building('prisonGate', 0, -105);
+
+  for (let row = 0; row < rows.length - 1; row++) {
+    for (let column = 0; column < columns.length - 1; column++) {
+      const west = columns[column], east = columns[column + 1], north = rows[row], south = rows[row + 1];
+      if (row === 3 && column === 3) continue;
+      const mx = (west + east) / 2, mz = (north + south) / 2;
+      if (row === 2 && column === 2) {
+        building('prisonTower', mx, mz - 24);
+        building('prisonGate', mx, mz - 6, true);
+        continue;
+      }
+      if (column >= 5 && (row + column) % 3 !== 0) {
+        for (const dx of [-50, 50]) for (const dz of [-45, 45]) building('prisonShed', mx + dx, mz + dz);
+        if (column === 6) building('prisonStack', mx, mz);
+        continue;
+      }
+      for (const edge of [north + 31, south - 31]) {
+        for (let dx = west + 30; dx <= east - 30; dx += 23) {
+          // Leave the broad approach street and occasional yards open.
+          if ((row < 3 && Math.abs(dx) < 34) || rnd() < .12) continue;
+          const key = rnd() < .68 ? 'prisonTerrace' : 'prisonShop';
+          building(key, dx, edge, edge > mz && rnd() < .5);
+        }
+      }
+      for (const dx of [west + 43, east - 43]) {
+        building('prisonFlats', dx, mz + (rnd() - .5) * 35);
+      }
+    }
+  }
+  return obstacles;
+}

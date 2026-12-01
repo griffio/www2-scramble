@@ -2,6 +2,7 @@
 // to the south (+z), the Channel between. Heights, land-use masks, airfields, towns and targets
 // are all generated deterministically here. Pure JS (runs in Node for headless tests).
 import { fbm, vnoise, mulberry32, clamp, smoothstep, lerp } from './math.js';
+import { PRISON_SITE, placePrisonDistrict } from './prison-district.js';
 
 export const HM_N = 1024;            // heightmap samples per side
 export const HM_CELL = 48;           // metres between samples
@@ -77,6 +78,7 @@ export class World {
   constructor({ scenario = 'channel' } = {}) {
     this.scenario = scenario;
     const raid = scenario === 'factory' || scenario === 'convoy';
+    const prison = scenario === 'prison' ? PRISON_SITE : null;
     this.fields = raid ? [makeField(TEAM.RAF, 'RAF HAWKINGE', -1800, -9200, Math.PI, 62),
       makeField(TEAM.LW, 'OCCUPIED DUTCH AIRFIELD', 12000, 16000, 0, 18)] : FIELDS.map((f) => ({ ...f }));
     this.towns = raid ? [...TOWNS.filter((t) => t.side === 0),
@@ -141,12 +143,14 @@ export class World {
           if (bank < 0 && x < 4300) h = -35;
           h = Math.max(h, 62 - 110 * smoothstep(1400, 3000, Math.hypot(x + 14000, z + 8000)));
         }
+        const districtDistance = prison ? Math.max(Math.abs(x - prison.x), Math.abs(z - prison.z)) : Infinity;
+        if (districtDistance < 1690) h = lerp(prison.y, h, smoothstep(1110, 1690, districtDistance));
         const [fm, fe] = fieldMask(x, z, this.fields);
         if (fm > 0 && h > 0) h = lerp(h, fe, fm);
         const k = j * N + i;
         this.h[k] = h;
         // land use
-        const tm = townMaskAt(x, z);
+        const tm = Math.max(townMaskAt(x, z), .83 * (1 - smoothstep(770, 1080, districtDistance)));
         const forestN = fbm(x / 2600 + 50, z / 2600 - 20, 4);
         let forest = smoothstep(0.6, 0.66, forestN) * (h > 4 ? 1 : 0) * (1 - fm) * (1 - smoothstep(0.15, 0.4, tm));
         this.mat[k * 4] = Math.round(forest * 255);
@@ -204,6 +208,7 @@ export class World {
     };
     this.add = add;
     const nearField = (x, z, m = 0) => this.fields.some((f) => { const [u, v] = worldToField(f, x, z); return Math.abs(u) < 1250 + m && Math.abs(v) < 760 + m; });
+    const nearPrison = (x, z) => this.scenario === 'prison' && Math.max(Math.abs(x - PRISON_SITE.x), Math.abs(z - PRISON_SITE.z)) < 1060;
     // houses
     const nearFactory = (x, z) => (this.scenario === 'factory' && Math.abs(x + 1800) < 430 && Math.abs(z - 11500) < 470) || (!['channel', 'factory', 'convoy'].includes(this.scenario) && Math.abs(x + 7000) < 450 && Math.abs(z - 11000) < 500);
     for (const t of this.towns) {
@@ -217,7 +222,7 @@ export class World {
         const along = (rnd() * 2 - 1) * t.r * 1.2, off = (rnd() < 0.5 ? -1 : 1) * (14 + rnd() * 10) + (rnd() - 0.5) * t.r * 0.6 * rnd();
         const x = t.x + Math.cos(st) * along - Math.sin(st) * off, z = t.z + Math.sin(st) * along + Math.cos(st) * off;
         const h = this.heightAt(x, z);
-        if (h < 2 || this.slopeAt(x, z) < 0.93 || nearField(x, z, 100) || nearFactory(x, z)) continue;
+        if (h < 2 || this.slopeAt(x, z) < 0.93 || nearField(x, z, 100) || nearFactory(x, z) || nearPrison(x, z)) continue;
         const r = rnd();
         add(r < 0.45 ? 'house1' : r < 0.8 ? 'house2' : 'house3', x, z, -st + (rnd() < 0.5 ? 0 : Math.PI), 0.85 + rnd() * 0.35);
         placed++;
@@ -235,7 +240,7 @@ export class World {
     for (let k = 0; k < 420; k++) {
       const x = (rnd() * 2 - 1) * 21000, z = (rnd() * 2 - 1) * 21000;
       const h = this.heightAt(x, z);
-      if (h < 3 || this.slopeAt(x, z) < 0.95 || nearField(x, z, 200) || nearFactory(x, z) || this.matAt(x, z, 0) > 0.3) continue;
+      if (h < 3 || this.slopeAt(x, z) < 0.95 || nearField(x, z, 200) || nearFactory(x, z) || nearPrison(x, z) || this.matAt(x, z, 0) > 0.3) continue;
       const yaw = rnd() * 6.28;
       add(rnd() < 0.5 ? 'house1' : 'house2', x, z, yaw, 1);
       if (rnd() < 0.6) add('house3', x + Math.cos(yaw) * 22, z + Math.sin(yaw) * 22, yaw + 1.57, 0.8);
@@ -250,7 +255,7 @@ export class World {
         const p = f > 0.5 ? 0.8 : 0.008;
         if (rnd() > p) continue;
         const h = this.heightAt(jx, jz);
-        if (h < 3 || nearField(jx, jz) || nearFactory(jx, jz) || this.matAt(jx, jz, 1) > 0.25 || this.slopeAt(jx, jz) < 0.8) continue;
+        if (h < 3 || nearField(jx, jz) || nearFactory(jx, jz) || nearPrison(jx, jz) || this.matAt(jx, jz, 1) > 0.25 || this.slopeAt(jx, jz) < 0.8) continue;
         trees.push([jx, h, jz, rnd() * 6.28, 0.75 + rnd() * 0.6, rnd() < (z < 0 ? 0.35 : 0.55) ? 1 : 0]);
       }
     }
@@ -263,6 +268,7 @@ export class World {
     for (let k = 0; k < 4; k++) add('radarMast', 9000 + k * 160, coastN(9000) - 700 - (k % 2) * 90, 0, 1);
     }
     this.masts = (S.radarMast || []).map((m) => ({ x: m[0], z: m[2], y: m[1], h: 100, r: 9 }));
+    if (this.scenario === 'prison') this.prisonObstacles = placePrisonDistrict(this);
 
     // ---------------------------------------------------------- airfields
     this.targets = [];
@@ -280,6 +286,11 @@ export class World {
   }
 
   buildOperation() {
+    if (this.scenario === 'prison') {
+      this.operationTarget = { name: 'PRISON COMPOUND', ...PRISON_SITE,
+        halls: [], guns: [], protected: [], obstacles: this.prisonObstacles };
+      return;
+    }
     const fjord = this.scenario === 'fjord', convoy = this.scenario === 'convoy', norway = this.scenario === 'norway' || fjord, precision = this.scenario === 'precision';
     const f = this.operationTarget = { name: fjord ? 'Z33 — DESTROYER ANCHORAGE' : convoy ? 'MERCHANT CONVOY' : norway ? 'COASTAL SHIPPING' : precision ? 'HEADQUARTERS' : 'SUPPLY DEPOT',
       x: (convoy || norway) ? -1500 : -7000, z: (convoy || norway) ? 800 : 11000, y: 0, halls: [], guns: [], protected: [] };
