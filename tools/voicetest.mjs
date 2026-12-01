@@ -17,7 +17,7 @@ const played=[],g=Object.create(Game.prototype);
 g.voice=true;g.audio={voice:asset=>played.push(asset),radio(){}};
 globalThis.window={get speechSynthesis(){throw new Error('browser speech must never run');}};
 function verifyKey(key,scenario) {
-  if(scenario==='fjord' && CAPTION_ONLY_LINES[key]) {
+  if(Object.hasOwn(CAPTION_ONLY_LINES,key)) {
     const before=played.length;g.sim={world:{scenario}};g.say(key);
     assert.equal(played.length,before,'unrecorded mission dialogue uses caption/squelch fallback');return;
   }
@@ -31,7 +31,7 @@ for(const [scenario,spec]of Object.entries(SCENARIOS)) {
   const s=new Sim(new World({scenario}),{raidStart:'coast',headless:true});
   for(const e of s.events.filter(e=>e.t==='msg'))if(e.voice)verifyKey(e.voice,scenario);
   if(s.mission) {
-    assert.ok(s.events.some(e=>e.voice),`${scenario} has a voiced introduction`);
+    assert.ok(s.events.some(e=>e.voice),`${scenario} has a radio introduction`);
     for(const order of s.mission.orderKeys)s.mission.orderWingmen(order);
     s.mission.defenceSpotted(s.player);s.mission.defenceFired(s.player);
     if(s.mission.launchWave)s.mission.launchWave();
@@ -43,7 +43,7 @@ for(const [scenario,spec]of Object.entries(SCENARIOS)) {
 for(const key of AMERICAN_KEYS)verifyKey(key,'fortress');
 for(const stage of ['takeoff','coast','channel','country','approach','release','egress','escape','homeward','landing'])verifyKey('factory_'+stage,'factory');
 const before=played.length;g.say(null,'Uncatalogued message');g.say('not_a_recording','Missing message');g.voice=false;g.say('fortress_intro');assert.equal(played.length,before,'missing/disabled lines cannot synthesize browser speech');
-console.log('PASS: recorded mission dialogue uses the correct accent; fjord captions safely handle pending recordings');
+console.log('PASS: recorded mission dialogue uses the correct accent and caption-only lines fall back safely');
 
 // A late British fetch must not interrupt or play over the next American sortie.
 const waits=new Map(),sources=[],duck={cancelScheduledValues(){},setTargetAtTime(){}};

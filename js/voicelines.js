@@ -155,9 +155,12 @@ export const AMERICAN_TEXT = {
 };
 export const voicePackFor = scenario => scenario === 'fortress' ? 'american' : 'british';
 
-// New mission captions awaiting recordings: ElevenLabs quota is exhausted.
+// Mission captions that do not have recordings yet.
 // Keep these outside the recorded catalog so audio verification stays strict.
 export const CAPTION_ONLY_LINES = {
+  prison_intro: ['control', 'Red Leader, breach the two prison walls and keep your bombs clear of the cell blocks and homes. Watch for the balloons and the flak train.'],
+  prison_success: ['control', 'Both breaches are open and the flight is clear. Good work, Red Leader.'],
+  prison_failed: ['control', 'The prison raid is over. Return to base.'],
   fjord_intro: ['control', 'Coastal Command to Strike Leader. Enemy destroyer sheltering in the fjord. Go in low, suppress the guns and strike her hull with rockets. Cripple her, then bring your section back to open sea.'],
   fjord_target: ['crew', 'Destroyer ahead, skipper. Close to rocket range. Keep her steady and aim for the waterline.'],
   fjord_rockets: ['crew', 'Rockets away! Watch the waterline, then break clear!'],
