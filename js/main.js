@@ -100,7 +100,7 @@ class Game {
     }
     R.addMesh('propdisc', b.build(), 96);
     for (const k in M.statics) {
-      const dyn = ['objective', 'housing', 'prisonBreach', 'prisonRubble', 'ship', 'destroyer', 'submarine', 'rocket25', 'torpedo18', 'factoryHall', 'factoryRuin', 'bomb500', 'bomb250', 'parachute', 'debris', 'hangar', 'hangarRuin', 'tower', 'fuelTank', 'flakGun', 'lightAA', 'crater', 'wreck'].includes(k);
+      const dyn = ['objective', 'housing', 'prisonBreach', 'prisonRubble', 'railEngine', 'railWagon', 'ship', 'destroyer', 'submarine', 'rocket25', 'torpedo18', 'factoryHall', 'factoryRuin', 'bomb500', 'bomb250', 'parachute', 'debris', 'hangar', 'hangarRuin', 'tower', 'fuelTank', 'flakGun', 'lightAA', 'crater', 'wreck'].includes(k);
       R.addMesh('s:' + k, M.statics[k], dyn ? 64 : 512, !dyn);
     }
     // permanent static scenery (landmarks, airfield clutter): uploaded once
@@ -692,7 +692,7 @@ class Game {
           for (let k = 0; k < 6; k++) ps.emit(P.debris, e.x, e.y, e.z, e.vx * 0.6 + (rnd() - 0.5) * 50, e.vy * 0.6 + rnd() * 30, e.vz * 0.6 + (rnd() - 0.5) * 50, 1 + rnd(), 2);
           break;
         case 'flak': flakBurst(ps, e.x, e.y, e.z, fjord); A.flak(e, fjord); if (play) { const d = Math.hypot(e.x - this.cam.pos.x, e.y - this.cam.pos.y, e.z - this.cam.pos.z); this.rum.s = Math.max(this.rum.s, clamp(60 / (d + 20), 0, 0.7)); this.shake = Math.max(this.shake, clamp(30 / (d + 25), 0, 0.45)); } break;
-        case 'flakfire': if (near(e.x, e.y, e.z, 5000)) { if(fjord) A.flakGun(e); ps.emit(P.flash, e.x, e.y + 2, e.z, 0, 0, 0, 0.6); ps.emit(P.smoke, e.x, e.y + 3, e.z, 0, 4, 0, 1); } break;
+        case 'flakfire': if (near(e.x, e.y, e.z, 5000)) { if(fjord || e.gun?.wagon) A.flakGun(e); ps.emit(P.flash, e.x, e.y + 2, e.z, 0, 0, 0, 0.6); ps.emit(P.smoke, e.x, e.y + 3, e.z, 0, 4, 0, 1); } break;
         case 'bombdrop':
           if (e.ac.type.bombKind === 'rocket25') {
             A.rocketLaunch(e.ac.pos, e.ac === p);
@@ -775,6 +775,12 @@ class Game {
     if (this.wreckT > 0.12) {
       this.wreckT = 0;
       const cx = this.cam.pos.x, cz = this.cam.pos.z, farSq = 9000 * 9000;
+      const patrol = this.sim.mission?.target.train;
+      if (patrol) for (const car of patrol) {
+        if ((car.x - cx) ** 2 + (car.z - cz) ** 2 > farSq) continue;
+        if (car.kind === 'railEngine' && car.alive) ps.emit(P.smoke, car.x, car.y + car.h, car.z - 5.9, 0, 4.5, 0, 1.6, 1.3);
+        if (!car.alive) ps.emit(P.blackSmoke, car.x, car.y + car.h, car.z, 0, 5, 0, 1.7, 1.5);
+      }
       for (const t of ['convoy','norway','fjord'].includes(this.sim.mission?.key) ? this.sim.mission.target.halls : []) if(t.alive) {
         const s = Math.sin(t.yaw), c = Math.cos(t.yaw);
         if(t.hp<=t.maxHp*.5) ps.emit(P.blackSmoke,t.x,t.y+14,t.z,0,3,0,1.5,1.2);
@@ -1068,7 +1074,7 @@ class Game {
     // ---- airfield structures, guns, craters, wrecks, bombs, parachutes
     const M = (k) => this.batch(R.meshes['s:' + k]);
     const sx = (b, x, y, z, s, q) => this.put(b, x - cx, y - cy, z - cz, s, q.x, q.y, q.z, q.w);
-    const statics = this.dynStatics || (this.dynStatics = ['objective', 'housing', 'prisonBreach', 'prisonRubble', 'ship', 'destroyer', 'submarine', 'rocket25', 'torpedo18', 'factoryHall', 'factoryRuin', 'hangar', 'hangarRuin', 'tower', 'fuelTank', 'flakGun', 'lightAA', 'crater', 'wreck', 'bomb500', 'bomb250', 'parachute']);
+    const statics = this.dynStatics || (this.dynStatics = ['objective', 'housing', 'prisonBreach', 'prisonRubble', 'railEngine', 'railWagon', 'ship', 'destroyer', 'submarine', 'rocket25', 'torpedo18', 'factoryHall', 'factoryRuin', 'hangar', 'hangarRuin', 'tower', 'fuelTank', 'flakGun', 'lightAA', 'crater', 'wreck', 'bomb500', 'bomb250', 'parachute']);
     if (world.scenario === 'prison') {
       _q.setAxisAngle(0, 1, 0, 0);
       for (const wall of world.operationTarget.halls) sx(M(wall.alive ? 'prisonBreach' : 'prisonRubble'), wall.x, wall.y, wall.z, 1, _q);
@@ -1077,13 +1083,14 @@ class Game {
       if (t.kind === 'runway') continue;
       _q.setAxisAngle(0, 1, 0, t.yaw);
       if (t.kind === 'ship') { sx(M(t.destroyer ? 'destroyer' : t.submarine ? 'submarine' : 'ship'), t.x, -t.sink, t.z, t.destroyer ? 1 : t.submarine ? .8 : t.escort ? .65 : 1, _q); }
+      else if (t.railCar) this.put(M(t.kind), t.x - cx, t.y - cy, t.z - cz, 1, _q.x, _q.y, _q.z, _q.w, t.alive ? 0 : .95);
       else if (t.kind === 'objective' || t.kind === 'housing') sx(M(t.alive ? t.kind : 'hangarRuin'), t.x, t.y, t.z, t.kind === 'housing' ? 1 : this.sim.mission?.key === 'precision' ? 1 : 1.5, _q);
       else if (t.kind === 'factory') sx(M(t.alive ? 'factoryHall' : 'factoryRuin'), t.x, t.y, t.z, 1, _q);
       else if (t.kind === 'hangar') sx(M(t.alive ? 'hangar' : 'hangarRuin'), t.x, t.y, t.z, 1, _q);
       else if (t.kind === 'tower') { if (t.alive) sx(M('tower'), t.x, t.y, t.z, 1, _q); else sx(M('hangarRuin'), t.x, t.y, t.z, 0.22, _q); }
       else if (t.kind === 'fuel') { if (t.alive) sx(M('fuelTank'), t.x, t.y, t.z, 1, _q); else sx(M('crater'), t.x, t.y, t.z, 0.8, _q); }
       else if (t.kind === 'flak' || t.kind === 'lightAA') {
-        if (!t.alive) { sx(M('crater'), t.x, t.y, t.z, 0.5, _q); continue; }
+        if (!t.alive || t.wagon?.alive === false) { if (!t.wagon) sx(M('crater'), t.x, t.y, t.z, 0.5, _q); continue; }
         // traverse + elevation toward the current aim
         t.dYaw = lerp(t.dYaw ?? t.aimYaw, t.aimYaw, 0.08); t.dPitch = lerp(t.dPitch ?? t.aimPitch, t.aimPitch, 0.08);
         _q.setHPR(t.dYaw, clamp(t.dPitch, 0.05, 1.45), 0);

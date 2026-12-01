@@ -277,7 +277,7 @@ The scenario selector includes objective-based sorties with their own briefings,
 | Bring Them Home | Spitfire IX | Escort six Boston IIIs through the depot bomb run and recover at least four at the English coast. |
 | Mast-height Strike | Beaufighter TF.X | Attack two moving merchants and their armed escort; sink a merchant and escape west. A second merchant earns more points. |
 | One Precise Pass | Mosquito FB.VI | Destroy the marked headquarters with bombs during one pass, spare the adjacent occupied housing, then escape north to the Channel. |
-| Break the Walls | Mosquito FB.VI | Use four individually released bombs to open the north and south prison wall sections. Spare the cell blocks and homes, then withdraw west. |
+| Break the Walls | Mosquito FB.VI | Fly through the barrage balloons and breach two prison walls with four individually released bombs. Order wingmen to suppress the flak train, spare the cell blocks and homes, then withdraw west. |
 | Norwegian Coastal Strike | Mosquito FB.VI | Attack German shipping with eight manually fired 25-pound solid shot rockets, suppress shipboard guns, survive a fighter response and escape west. |
 | Break the Formation | Bf 109 G-6 | Destroy or force three of six Bostons to abort **before** release. Four bombers delivering their loads defeats the interception. |
 | One Engine Home | Spitfire IX | Protect one damaged, smoking Boston through two fighter attacks until it crosses the English coast. |

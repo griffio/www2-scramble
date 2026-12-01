@@ -166,7 +166,7 @@ export class FactoryRaid {
       const dy = gun.y + 1.1 - ac.pos.y;
       let tof = Math.hypot(dx, dy, dz) / 860;
       for (let i = 0; i < 3; i++) {
-        pilot.want.set(dx - ac.vel.x * tof, dy + 0.56 - ac.vel.y * tof + 0.5 * G * 0.35 * tof * tof, dz - ac.vel.z * tof);
+        pilot.want.set(dx - ac.vel.x * tof, dy + 0.56 - ac.vel.y * tof + 0.5 * G * 0.35 * tof * tof, dz + ((gun.vz ?? 0) - ac.vel.z) * tof);
         tof = pilot.want.len() / 860;
       }
       pilot.precise = true; pilot.thr = 0.9;

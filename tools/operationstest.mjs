@@ -171,6 +171,80 @@ for (const start of ['coast', 'runway']) {
 }
 console.log('PASS: prison wall strikes from both starts, swept roofs and walls, collateral and withdrawal');
 
+{
+  const s = fresh('prison'), m = s.mission, p = s.player, [engine] = m.target.train;
+  const initialZ = engine.z;
+  let lightShots = 0, heavyShots = 0;
+  for (let i = 0; i < 600; i++) {
+    m.beforeStep(SIM_DT);
+    s.time += SIM_DT;
+    p.pos.set(engine.x + 105, engine.y + 125, engine.z + 550);
+    s.airDefence(SIM_DT);
+    lightShots += s.events.filter(e => e.t === 'gun' && e.kind === 'aa').length;
+    heavyShots += s.events.filter(e => e.t === 'flakfire' && e.gun.wagon).length;
+    s.events.length = 0;
+  }
+  assert.ok(lightShots > 0 && heavyShots > 0, 'the moving train fires both kinds of AA');
+  assert.ok(engine.z < initialZ - 130);
+  assert.ok(m.target.guns.every(g => g.z === g.wagon.z && g.vz < 0));
+  m.beforeStep(110);
+  assert.ok(m.target.guns.every(g => g.z === g.wagon.z && g.vz > 0), 'the whole train reverses in the yard');
+  const gun = m.target.guns[0];
+  m.bulletHitStructure(gun, p, 'cannon', .5);
+  assert.ok(gun.alive && gun.suppressedUntil > s.time, 'a cannon hit temporarily suppresses a live mount');
+  m.target.guns[1].alive = false;
+  p.pos.set(gun.x + 120, gun.y + 125, gun.z + 400);
+  gun.trackingId = p.id;
+  gun.cool = 0;
+  s.airDefence(SIM_DT);
+  assert.ok(!s.events.some(e => e.t === 'gun' && e.kind === 'aa'), 'the suppressed mount cannot fire');
+  s.time = gun.suppressedUntil + SIM_DT;
+  s.airDefence(SIM_DT);
+  assert.ok(s.events.some(e => e.t === 'gun' && e.kind === 'aa'), 'the mount resumes firing after suppression');
+  s.damageStructure(gun.wagon, gun.wagon.hp, p);
+  const stopZ = engine.z;
+  m.beforeStep(10);
+  assert.equal(engine.z, stopZ, 'a destroyed wagon stops the patrol');
+  assert.equal(gun.alive, false, 'the destroyed wagon takes its mount out of action');
+  const restarted = fresh('prison').mission;
+  assert.equal(restarted.target.train[0].z, initialZ);
+  assert.ok(restarted.target.guns.every(g => g.alive && !g.suppressedUntil));
+}
+
+{
+  const s = fresh('prison'), m = s.mission, p = s.player, altitude = p.pos.y;
+  m.orderWingmen('suppress');
+  let suppressed = false;
+  while (!suppressed && s.time < 42) {
+    const trim = 16 * DEG * (p.type.vs / p.speed) ** 2;
+    const climb = clamp((altitude - p.pos.y) * .16, -8, 8);
+    p.ctl.pitch = clamp((trim + Math.atan2(climb, p.speed) - p.pitchAngle) * 4 - p.w.x * .25, -.5, .6);
+    p.ctl.throttle = clamp(.50 + (120 - p.speed) * .035, .08, 1);
+    tick(s);
+    suppressed = m.target.guns.some(g => g.alive && g.suppressedUntil > s.time);
+  }
+  assert.ok(suppressed, 'a wingman physically strafes and temporarily suppresses the moving train');
+  assert.equal(m.damagedBuildings.size, 0, 'the rail approach spares the occupied blocks');
+  assert.ok(m.flight.every(a => a.alive), 'all wingmen can survive the suppression pass');
+}
+
+for (const [label, heightOffset, crossOffset] of [['BARRAGE BALLOON', 0, 0], ['BALLOON TETHER', -30, 5]]) {
+  const s = fresh('prison'), m = s.mission, p = s.player;
+  const balloon = m.target.balloons.reduce((highest, t) => t.y > highest.y ? t : highest);
+  p.q.setHPR(Math.PI, 0, 0); p.updateBasis();
+  p.pos.set(balloon.x + crossOffset, balloon.y + heightOffset, balloon.z + 30);
+  m.checkAirObstacle(p, p.pos.x, p.pos.y, balloon.z - 30);
+  assert.equal(m.balloonLoss, label, `the ${label.toLowerCase()} catches a swept airframe above 110 m AGL`);
+  assert.equal(p.alive, false);
+}
+{
+  const s = fresh('prison'), m = s.mission, p = s.player, balloon = m.target.balloons[0];
+  p.pos.set(balloon.x, balloon.y + 35, balloon.z + 30);
+  m.checkAirObstacle(p, p.pos.x, p.pos.y, balloon.z - 30);
+  assert.ok(p.alive, 'the aircraft can pass above the envelope and the tether');
+}
+console.log('PASS: moving rail AA, wingman suppression, patrol reset, and swept balloon and tether collisions');
+
 // Full bomber routes, releases and recovery use normal AI controls and flight physics.
 for(const key of ['escort','rescue','fortress']) {
   const s=fresh(key);disableDefences(s);let released=0;

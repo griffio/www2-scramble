@@ -13,6 +13,12 @@ export const districtRoads = [
 ];
 
 export const districtTracks = [860, 874, 888];
+export const railPatrol = { track: districtTracks[1], north: -850, south: 850, start: 640, speed: 14,
+  cars: [
+    { kind: 'railEngine', offset: 0, width: 3.9, length: 18, height: 5.6, hp: 115 },
+    { kind: 'railWagon', offset: 18, width: 4.1, length: 15, height: 2.3, hp: 90, gun: 'lightAA' },
+    { kind: 'railWagon', offset: 35, width: 4.1, length: 15, height: 2.3, hp: 90, gun: 'flak' },
+  ] };
 export const districtBreaches = [
   { name: 'NORTH WALL', dx: -64, dz: -107 },
   { name: 'SOUTH WALL', dx: 0, dz: 107 },
@@ -20,6 +26,12 @@ export const districtBreaches = [
 export const districtBalloons = [
   [-455, -950, 112], [-210, -865, 86], [185, -985, 116], [460, -885, 142],
   [-310, -455, 133], [275, -602, 105], [915, -465, 156], [915, 110, 116],
+];
+export const balloonYaw = -.85;
+export const balloonEnvelopes = [
+  { y: 0, z: 0, rx: 5.2, ry: 5.9, rz: 14.5 },
+  { y: 4.4, z: 9.5, rx: 1.6, ry: 4.8, rz: 5.4 },
+  { y: -.4, z: 10, rx: 8.3, ry: 1.5, rz: 4.8 },
 ];
 
 // Dimensions are shared by the meshes and the aircraft obstacles.
@@ -59,7 +71,7 @@ export function placePrisonDistrict(world) {
 
   world.add('prisonStreets', x, z, 0, 1, y);
   for (const [dx, dz, height] of districtBalloons) {
-    world.add('prisonBalloon', x + dx, z + dz, -.85, 1, y + height);
+    world.add('prisonBalloon', x + dx, z + dz, balloonYaw, 1, y + height);
     world.add('prisonCable', x + dx, z + dz, 0, height, y);
     world.add('prisonAnchor', x + dx, z + dz, 0, 1, y);
   }

@@ -2,7 +2,7 @@
 // Pure geometry (no DOM / WebGL) - safe to import in Node.
 // Axes: x = right, y = up, -z = forward. Metres.
 import { MeshBuilder, MAT, T, RX, RY, RZ, chain, sub, cross, norm, faceNormal } from './mesh.js';
-import { districtBuildings, districtColumns, districtRows, districtRoads, districtTracks } from './prison-district.js';
+import { balloonEnvelopes, districtBuildings, districtColumns, districtRows, districtRoads, districtTracks, railPatrol } from './prison-district.js';
 
 const PI = Math.PI, TAU = PI * 2, DEG = PI / 180;
 const W = [1, 1, 1];
@@ -1750,17 +1750,15 @@ function prisonDistrictModels() {
   }
   for (const x of districtTracks) {
     paving(x, -30, .13, 10, 1910, [.39, .34, .28]);
-    for (let z = -970; z <= 910; z += 6) paving(x, z, .21, 4.2, .85, [.24, .21, .17]);
+    for (let z = -970; z <= 910; z += 1.5) paving(x, z, .21, 3.3, .36, [.24, .21, .17]);
     for (const rail of [-1.08, 1.08]) paving(x + rail, -30, .29, .19, 1910, [.19, .21, .22]);
   }
   meshes.prisonStreets = streets.build();
 
   const balloon = new MeshBuilder(), fabric = [.62, .66, .67];
-  balloon.ellipsoid([0, 0, 0], 5.2, 5.9, 14.5, fabric, MAT.PLAIN, 16, 11);
-  balloon.ellipsoid([0, 4.4, 9.5], 1.6, 4.8, 5.4, fabric);
-  balloon.ellipsoid([0, -.4, 10], 8.3, 1.5, 4.8, fabric);
+  for (const { y, z, rx, ry, rz } of balloonEnvelopes) balloon.ellipsoid([0, y, z], rx, ry, rz, fabric, MAT.PLAIN, 16, 11);
   const cable = new MeshBuilder();
-  cable.cylinder([0, 0, 0], [0, 1, 0], .0022, .0022, 4, [.36, .37, .36], MAT.PLAIN, false);
+  cable.cylinder([0, 0, 0], [0, 1, 0], .0027, .0027, 4, [.29, .30, .28], MAT.PLAIN, false);
   const anchor = new MeshBuilder();
   anchor.box(0, .5, 0, 4, 1, 7, [.40, .42, .38]);
   const rubble = new MeshBuilder();
@@ -1772,6 +1770,41 @@ function prisonDistrictModels() {
     }
   }
   return { ...meshes, prisonRubble: rubble.build(), prisonBalloon: balloon.build(), prisonCable: cable.build(), prisonAnchor: anchor.build() };
+}
+
+function railCarModel(engine) {
+  const { width, length, height } = railPatrol.cars[engine ? 0 : 1];
+  const b = new MeshBuilder(), iron = [.19, .20, .19], steel = [.30, .32, .29], red = [.37, .20, .16];
+  b.box(0, 1.15, 0, width - .35, .65, length, iron);
+  b.box(0, 1.52, 0, width, .2, length - .4, engine ? steel : [.39, .38, .33]);
+  for (const side of [-1, 1]) {
+    for (const z of (engine ? [-5.3, -3.2, -.8, 1.6, 5.9] : [-5, -3.2, 3.2, 5])) {
+      const r = engine && Math.abs(z) < 4 ? .88 : .51, centre = side * 1.12;
+      b.cylinder([centre - .17, r + .16, z], [centre + .17, r + .16, z], r, r, 12, iron);
+      b.cylinder([centre, r + .16, z], [side * 1.34, r + .16, z], r * .73, r * .73, 12, red);
+    }
+    for (const z of [-length / 2 + .18, length / 2 - .18]) b.box(side * 1.08, 1.27, z, .34, .34, .7, steel);
+  }
+  if (engine) {
+    b.cylinder([0, 2.85, -7], [0, 2.85, 3.9], 1.26, 1.31, 16, iron);
+    b.cylinder([0, 2.85, -7.11], [0, 2.85, -7.28], 1.19, 1.19, 16, steel);
+    b.cylinder([0, 3.83, -5.9], [0, height, -5.9], .33, .46, 10, iron);
+    b.ellipsoid([0, 3.94, -.7], .60, .46, .58, steel);
+    b.box(0, 3.15, 3.88, width, 3.08, 3.30, iron);
+    b.box(0, 4.83, 3.88, width, .26, 3.55, steel);
+    for (const side of [-1, 1]) b.box(side * (width / 2 + .01), 3.88, 3.52, .06, .95, 1.12, [.09, .14, .14]);
+    b.box(0, 2.03, 7.0, width - .12, 1.3, 3.65, steel);
+    b.box(0, 2.71, 6.95, width - .5, .25, 2.7, [.10, .10, .095]);
+    b.box(0, 1.55, -8.65, width - .05, .29, .55, red);
+  } else {
+    for (const side of [-1, 1]) {
+      b.box(side * (width / 2 - .14), 1.94, 0, .28, .72, length - .8, steel);
+      b.box(0, 1.94, side * (length / 2 - .33), width - .22, .72, .25, steel);
+    }
+    b.cylinder([0, 1.60, 0], [0, height + .75, 0], .58, .43, 10, iron);
+    for (const z of [-4.85, -3.65, 3.65, 4.85]) b.box(0, 1.93, z, 1.55, .68, .9, [.42, .39, .26]);
+  }
+  return b.build();
 }
 
 function merchantShip() {
@@ -1848,6 +1881,7 @@ export function buildModels() {
     props: { prop3: propeller(3), prop4: propeller(4) },
     statics: {
       ...prisonDistrictModels(),
+      railEngine: railCarModel(true), railWagon: railCarModel(false),
       objective: objectiveBuilding(), housing: objectiveBuilding(true), ship: merchantShip(), destroyer: escortDestroyer(), rocket25: rocket25(), submarine: submarine(), torpedo18: torpedo(),
       factoryHall: factoryHall(), factoryRuin: factoryHall(true), factoryOffice: factoryOffice(), factoryChimney: factoryChimney(),
       hangar: hangar(), hangarRuin: hangarRuin(), tower: tower(), fuelTank: fuelTank(), flakBase: flakBase(), flakGun: flakGun(),

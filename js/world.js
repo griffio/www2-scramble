@@ -2,7 +2,7 @@
 // to the south (+z), the Channel between. Heights, land-use masks, airfields, towns and targets
 // are all generated deterministically here. Pure JS (runs in Node for headless tests).
 import { fbm, vnoise, mulberry32, clamp, smoothstep, lerp } from './math.js';
-import { PRISON_SITE, districtBreaches, districtBuildings, placePrisonDistrict } from './prison-district.js';
+import { PRISON_SITE, districtBalloons, districtBreaches, districtBuildings, placePrisonDistrict, railPatrol } from './prison-district.js';
 
 export const HM_N = 1024;            // heightmap samples per side
 export const HM_CELL = 48;           // metres between samples
@@ -291,8 +291,26 @@ export class World {
       const halls = districtBreaches.map(({ name, dx, dz }) => ({ name, kind: 'prisonBreach',
         x: PRISON_SITE.x + dx, y: PRISON_SITE.y, z: PRISON_SITE.z + dz,
         h, halfWidth: w / 2, halfDepth: d / 2, alive: true, agl: 85 }));
-      this.operationTarget = { name: 'PRISON COMPOUND', ...PRISON_SITE,
-        halls, guns: [], protected: this.prisonObstacles.filter(t => t.protectedName), obstacles: [...this.prisonObstacles, ...halls] };
+      const trainX = PRISON_SITE.x + railPatrol.track, trainZ = PRISON_SITE.z + railPatrol.start;
+      const train = railPatrol.cars.map(({ kind, offset, width, length, height, hp }) => ({ kind, offset,
+        x: trainX, y: PRISON_SITE.y, z: trainZ + offset, halfWidth: width / 2, halfDepth: length / 2,
+        h: height, r: length / 2, yaw: 0, hp, maxHp: hp, alive: true, wreckSolid: true, railCar: true, team: TEAM.LW }));
+      const guns = railPatrol.cars.flatMap(({ gun }, i) => {
+        if (!gun) return [];
+        const heavy = gun === 'flak', wagon = train[i], hp = heavy ? 45 : 30;
+        return [{ kind: gun, name: heavy ? 'RAIL FLAK' : 'RAIL AA', wagon,
+          x: wagon.x, y: wagon.y + wagon.h, z: wagon.z, r: 2, h: 3.2, halfWidth: 1.7, halfDepth: 2.1,
+          hp, maxHp: hp, alive: true, team: TEAM.LW, yaw: 0, raidGun: true, heavy,
+          range: heavy ? 2650 : 1600, minAlt: heavy ? 104 : 10, burstFloor: PRISON_SITE.y + 90,
+          reaction: heavy ? 1.9 : 1.6, reload: 4.1, shotGap: .28, burstLength: 5, burstPause: 2.8,
+          damageScale: heavy ? .38 : .28, aimError: heavy ? 1.55 : 2.1, playerPriority: heavy ? 1 : .77,
+          aimYaw: 0, aimPitch: .4, cool: .3 }];
+      });
+      const balloons = districtBalloons.map(([x, z, height]) => ({ x: PRISON_SITE.x + x, z: PRISON_SITE.z + z,
+        anchorY: PRISON_SITE.y, y: PRISON_SITE.y + height }));
+      this.targets.push(...train, ...guns);
+      this.operationTarget = { name: 'PRISON COMPOUND', ...PRISON_SITE, halls, guns, train, balloons,
+        protected: this.prisonObstacles.filter(t => t.protectedName), obstacles: [...this.prisonObstacles, ...halls, ...train, ...guns] };
       return;
     }
     const fjord = this.scenario === 'fjord', convoy = this.scenario === 'convoy', norway = this.scenario === 'norway' || fjord, precision = this.scenario === 'precision';

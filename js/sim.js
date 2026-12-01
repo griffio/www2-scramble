@@ -339,7 +339,9 @@ export class Sim {
     const list = this.aircraft;
     for (let i = 0; i < list.length; i++) {
       const ac = list[i];
+      const { x, y, z } = ac.pos;
       ac.step(dt, this.world);
+      if (ac.state === 'air') this.mission?.checkAirObstacle?.(ac, x, y, z);
       if (ac.alive) this.weapons(ac, dt);
       if (ac.fire > 0 && ac.state !== 'dead') { ac.hp -= dt * 4; if (ac.hp <= 0 && ac.alive) this.kill(ac, ac.lastHitBy); }
       if (ac.state === 'dead') { this.crashed(ac); i--; continue; }
@@ -456,7 +458,11 @@ export class Sim {
       if (gun.y + 2.5 + dy * t < this.world.groundAt(x, z) + 1) return false;
     }
     for (const hall of this.mission?.target.obstacles || this.mission?.target.halls || []) {
-      if (!hall.alive || gun.vessel === hall) continue;
+      if ((!hall.alive && !hall.wreckSolid) || gun.vessel === hall) continue;
+      if (hall.halfWidth !== undefined) {
+        if (hall !== gun && hall !== gun.wagon && boxEntry(gun.x, gun.y + 2.5, gun.z, dx, dy, dz, hall) < 1) return false;
+        continue;
+      }
       const hx = hall.kind === 'factory' ? 40 : hall.kind === 'ship' ? (Math.abs(Math.cos(hall.yaw))*hall.beam + Math.abs(Math.sin(hall.yaw))*hall.length)/2 : 18;
       const hz = hall.kind === 'factory' ? 60 : hall.kind === 'ship' ? (Math.abs(Math.sin(hall.yaw))*hall.beam + Math.abs(Math.cos(hall.yaw))*hall.length)/2 : 24;
       let enter = 0, leave = 1;
@@ -480,7 +486,8 @@ export class Sim {
 
   airDefence(dt) {
     for (const t of this.world.targets) {
-      if ((t.kind !== 'flak' && t.kind !== 'lightAA') || !t.alive) continue;
+      if ((t.kind !== 'flak' && t.kind !== 'lightAA') || !t.alive || t.wagon?.alive === false) continue;
+      if (this.time < (t.suppressedUntil ?? 0)) continue;
       t.cool -= dt;
       if (t.cool > 0) continue;
       const heavy = t.kind === 'flak';
@@ -493,7 +500,7 @@ export class Sim {
         if (d >= range * (1 + exposure * 0.35)) continue;
         if (e.pos.y - t.y < (t.minAlt ?? (heavy ? 250 : -Infinity))) continue;
         if (t.raidGun && !this.gunCanSee(t, e)) continue;
-        const score = d / (1 + exposure);
+        const score = d / (1 + exposure) * (e.isPlayer ? (t.playerPriority ?? 1) : 1);
         if (score < priority) { priority = score; bd = d; best = e; }
       }
       if (!best) { t.cool = 0.5 + rnd() * 0.5; t.trackingId = null; continue; }
@@ -586,10 +593,10 @@ export class Sim {
         }
       }
       if (hit) { B.remove(i); continue; }
-      const contact = this.traceStructures(x0, y0, z0, sx, sy, sz);
+      const contact = this.traceStructures(x0, y0, z0, sx, sy, sz, team);
       if (contact) {
         const kind = GUN_KINDS[B.kind[i]], { target, t } = contact;
-        if (GUNS[kind].structDmg > 0) this.mission.bulletHitStructure(target, B.owner[i]);
+        if (GUNS[kind].structDmg > 0) this.mission.bulletHitStructure(target, B.owner[i], kind, GUNS[kind].structDmg);
         this.ev({ t: 'hit', x: x0 + sx * t, y: y0 + sy * t, z: z0 + sz * t, struct: true, targetKind: target.kind, kind });
         B.remove(i); continue;
       }
@@ -660,14 +667,14 @@ export class Sim {
     this.radio(1 - f.team, `PARKED ${TYPES[type].short} DESTROYED AT ${f.name}`, 'good', 'parked_kill');
   }
 
-  traceStructures(x, y, z, dx, dy, dz) {
+  traceStructures(x, y, z, dx, dy, dz, bulletTeam) {
     const bounds = this.mission?.projectileBounds;
     if (!bounds || boxEntry(x, y, z, dx, dy, dz, bounds) === Infinity) return null;
     const minX = Math.min(x, x + dx), maxX = Math.max(x, x + dx);
     const minZ = Math.min(z, z + dz), maxZ = Math.max(z, z + dz);
     let target = null, t = Infinity;
     for (const box of this.mission.target.obstacles) {
-      if (!box.alive || maxX < box.x - box.halfWidth || minX > box.x + box.halfWidth ||
+      if ((!box.alive && !box.wreckSolid) || (box.wagon && box.team === bulletTeam) || maxX < box.x - box.halfWidth || minX > box.x + box.halfWidth ||
         maxZ < box.z - box.halfDepth || minZ > box.z + box.halfDepth) continue;
       const entry = boxEntry(x, y, z, dx, dy, dz, box);
       if (entry < t) { target = box; t = entry; }
@@ -781,7 +788,9 @@ export class Sim {
         }
         continue;
       }
-      const d = Math.hypot(t.x - b.x, t.z - b.z) - t.r;
+      const d = t.halfWidth !== undefined
+        ? Math.hypot(Math.max(0, Math.abs(t.x - b.x) - t.halfWidth), Math.max(0, Math.abs(t.z - b.z) - t.halfDepth))
+        : Math.hypot(t.x - b.x, t.z - b.z) - t.r;
       if (d < B.radius) { this.damageStructure(t, B.dmg * (1 - Math.max(0, d) / B.radius), b.owner); hitAny = true; }
     }
     if (f && f.team !== b.team) {
@@ -814,7 +823,7 @@ export class Sim {
     this.ev({ t: 'explode', x: t.x, y: t.y + (t.h || 2) * 0.5, z: t.z, size: t.kind === 'fuel' ? 3 : big ? 2.6 : 1.2, kind: t.kind === 'fuel' ? 'fuel' : 'ground' });
     this.ev({ t: 'struct', target: t });
     const f = t.field, own = t.team ?? f.team, enemy = 1 - own;
-    const names = { ship: 'ENEMY SHIP', objective: 'MISSION TARGET', housing: 'OCCUPIED HOUSING', factory: 'WIRELESS FACTORY HALL', hangar: 'HANGAR', runway: 'RUNWAY SECTION', fuel: 'FUEL STORE', tower: 'CONTROL TOWER', flak: 'FLAK BATTERY', lightAA: 'AA GUN' };
+    const names = { ship: 'ENEMY SHIP', objective: 'MISSION TARGET', housing: 'OCCUPIED HOUSING', factory: 'WIRELESS FACTORY HALL', hangar: 'HANGAR', runway: 'RUNWAY SECTION', fuel: 'FUEL STORE', tower: 'CONTROL TOWER', flak: 'FLAK BATTERY', lightAA: 'AA GUN', railEngine: 'LOCOMOTIVE', railWagon: 'FLAK WAGON' };
     if (t.kind === 'hangar') {
       const lost = Object.entries(t.stock).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${TYPES[k].short}`).join(', ');
       t.stock = {};
@@ -903,7 +912,7 @@ export class Sim {
         if (this.mission) for (const hall of this.mission.target.obstacles || this.mission.target.halls) {
           const halfWidth = hall.halfWidth ?? (hall.kind === 'factory' ? 40 : hall.kind === 'ship' ? hall.length / 2 : 18);
           const halfDepth = hall.halfDepth ?? (hall.kind === 'factory' ? 60 : hall.kind === 'ship' ? hall.beam / 2 : 24);
-          if (hall.alive && Math.abs(a.pos.x - hall.x) < halfWidth && Math.abs(a.pos.z - hall.z) < halfDepth && a.pos.y < hall.y + hall.h) {
+          if ((hall.alive || hall.wreckSolid) && Math.abs(a.pos.x - hall.x) < halfWidth && Math.abs(a.pos.z - hall.z) < halfDepth && a.pos.y < hall.y + hall.h) {
             a.state = 'dead'; a.crashKind = 'ground';
           }
         }

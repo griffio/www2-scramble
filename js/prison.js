@@ -1,7 +1,22 @@
 import { OperationsMission } from './operations.js';
 import { BOMBS } from './types.js';
+import { balloonEnvelopes, balloonYaw, railPatrol } from './prison-district.js';
+import { clamp } from './math.js';
 
 const WALL_BLAST_REACH = 14;
+const balloonCos = Math.cos(balloonYaw), balloonSin = Math.sin(balloonYaw);
+
+function segmentDistanceSq(x, y, z, dx, dy, dz, first = 0, last = 1) {
+  const lengthSq = dx * dx + dy * dy + dz * dz;
+  const t = lengthSq ? clamp(-(x * dx + y * dy + z * dz) / lengthSq, first, last) : first;
+  return (x + dx * t) ** 2 + (y + dy * t) ** 2 + (z + dz * t) ** 2;
+}
+
+function hitsTether(x, y, z, dx, dy, dz, height) {
+  if (Math.max(y, y + dy) < 0 || Math.min(y, y + dy) > height) return false;
+  const a = dy ? -y / dy : 0, b = dy ? (height - y) / dy : 1;
+  return segmentDistanceSq(x, 0, z, dx, 0, dz, Math.max(0, Math.min(a, b)), Math.min(1, Math.max(a, b))) < 1.3 ** 2;
+}
 
 function distanceToStructure(x, y, z, target) {
   const dx = Math.max(0, Math.abs(x - target.x) - target.halfWidth);
@@ -14,13 +29,16 @@ export class PrisonMission extends OperationsMission {
   constructor(sim, options) {
     super(sim, options);
     const { x, y, z, obstacles } = this.target;
+    const trackReach = Math.max(-railPatrol.north, railPatrol.south) +
+      Math.max(...this.target.train.map(car => car.offset + car.halfDepth));
     this.projectileBounds = { x, y, z,
       halfWidth: Math.max(...obstacles.map(t => Math.abs(t.x - x) + t.halfWidth)),
-      halfDepth: Math.max(...obstacles.map(t => Math.abs(t.z - z) + t.halfDepth)),
+      halfDepth: Math.max(...obstacles.map(t => Math.abs(t.z - z) + t.halfDepth), trackReach),
       h: Math.max(...obstacles.map(t => t.y + t.h - y)) };
     this.cellMarker = { x, y: y + 14, z: z + 12, alive: true, kind: 'housing', name: 'PROTECTED CELL BLOCKS' };
     this.damagedBuildings = new Set();
     this.singleBombRelease = true;
+    this.railTravel = railPatrol.south - railPatrol.start;
     this.phaseText = 'BREACH BOTH WALLS · SPARE CELLS AND HOMES';
     this.escapeRoute = [{ name: 'WITHDRAW WEST', x: x - 3600, z: z + 250, agl: 85 }];
   }
@@ -38,7 +56,110 @@ export class PrisonMission extends OperationsMission {
   }
 
   get defenceState() {
-    return this.lastStrike && this.sim.time - this.lastStrike.time < 7 ? this.lastStrike.text : 'B / RMB · RELEASE BOMB';
+    if (this.lastStrike && this.sim.time - this.lastStrike.time < 7) return this.lastStrike.text;
+    if (this.sim.time < this.underFireUntil) return 'UNDER FIRE FROM THE RAIL YARD';
+    const suppressed = this.target.guns.filter(g => g.alive && this.sim.time < (g.suppressedUntil ?? 0)).length;
+    if (suppressed) return `${suppressed}/${this.activeGuns} RAIL GUNS SUPPRESSED`;
+    return this.activeGuns ? 'B / RMB · RELEASE BOMB' : 'RAIL AA SILENCED';
+  }
+
+  beforeStep(dt) {
+    const { train, guns, z } = this.target;
+    const { north, south, speed } = railPatrol, length = south - north;
+    const moving = train.every(car => car.alive);
+    if (moving) this.railTravel = (this.railTravel + speed * dt) % (2 * length);
+    const northbound = this.railTravel < length;
+    const offset = northbound ? south - this.railTravel : north + this.railTravel - length;
+    for (const car of train) car.z = z + offset + car.offset;
+    for (const gun of guns) {
+      gun.z = gun.wagon.z;
+      gun.vz = moving ? (northbound ? -speed : speed) : 0;
+      if (!gun.wagon.alive) gun.alive = false;
+    }
+  }
+
+  thinkPilot(pilot) {
+    const order = this.sim.playerGroup.order;
+    const attacker = order === 'suppress' && this.flight.find(a => !a.isPlayer && a.alive && a.hp >= a.type.hp * .22 && a.ammo[0] > 0);
+    const clearing = pilot.state === 'strafe' && pilot.strafePhase === 'off';
+    if (order === 'suppress' && (pilot.ac !== attacker || (this.railPassComplete && !clearing)) && pilot.ac.hp >= pilot.ac.type.hp * .22) {
+      pilot.state = 'navigate';
+      pilot.gtarget = null;
+      return;
+    }
+    super.thinkPilot(pilot);
+  }
+
+  orderWingmen(order) {
+    if (!super.orderWingmen(order)) return false;
+    if (order === 'suppress') this.railPassComplete = false;
+    return true;
+  }
+
+  suppressGun(pilot, dt) {
+    const a = pilot.ac, gun = pilot.gtarget;
+    if (gun?.alive && pilot.strafePhase === 'in') {
+      const dx = gun.x - a.pos.x, dz = gun.z - a.pos.z, distance = Math.hypot(dx, dz) || 1;
+      if (distance < 1850 && dz > 650 && Math.abs(dx) < 115 && (dx * a.fwd.x + dz * a.fwd.z) / distance > .85) {
+        pilot.strafePhase = 'run';
+        pilot.strafeT = 0;
+        pilot.railBurst = 0;
+      } else {
+        if (dz > 1050 && a.fwd.z > .25) {
+          const cross = clamp((dx + 50) * .0025 - a.vel.x * .012, -.65, .85);
+          this.flyLevel(pilot, a.pos.x + cross * 1000, gun.y + 115, a.pos.z + 1000, 120);
+        } else pilot.flyTo(gun.x + 420, gun.y + 135, gun.z - 2200, .85);
+        if ((pilot.strafeT += dt) > 55) { pilot.state = 'navigate'; pilot.gtarget = null; }
+        return;
+      }
+    }
+    super.suppressGun(pilot, dt);
+    // Keep the cannon run over the rail yard, clear of the occupied blocks.
+    if (a.pos.x < this.target.x + 815) a.ctl.fire = false;
+    if (a.ctl.fire && (pilot.railBurst += dt) > .35) {
+      a.ctl.fire = false;
+      pilot.strafePhase = 'off';
+      pilot.strafeT = 0;
+    }
+    if (pilot.strafePhase === 'off' && pilot.railBurst > 0) this.railPassComplete = true;
+  }
+
+  defenceSpotted(aircraft) {
+    if (aircraft.team !== this.sim.playerTeam || this.defencesAlerted) return;
+    this.defencesAlerted = true;
+    this.sim.radio(aircraft.team, 'NAVIGATOR: Flak train on the east side. Order one to suppress its guns.', 'alert');
+  }
+
+  defenceFired(aircraft) {
+    if (aircraft.isPlayer) this.underFireUntil = this.sim.time + 3;
+  }
+
+  checkAirObstacle(ac, fromX, fromY, fromZ) {
+    const dx = ac.pos.x - fromX, dy = ac.pos.y - fromY, dz = ac.pos.z - fromZ;
+    const halfWing = (ac.type.geom?.span ?? 12) * .45;
+    const drift = Math.hypot(dx, dz) + halfWing + 22;
+    for (const balloon of this.target.balloons) {
+      if (Math.abs(fromX - balloon.x) > drift || Math.abs(fromZ - balloon.z) > drift) continue;
+      if (Math.min(fromY, ac.pos.y) > balloon.y + halfWing + 10 || Math.max(fromY, ac.pos.y) < balloon.anchorY) continue;
+      const localDX = balloonCos * dx - balloonSin * dz, localDZ = balloonSin * dx + balloonCos * dz;
+      // Sweep samples across the full wing, including the fuselage at offset zero.
+      for (let i = -5; i <= 5; i++) {
+        const offset = i * halfWing / 5;
+        const x = fromX - balloon.x + ac.right.x * offset;
+        const y = fromY - balloon.y + ac.right.y * offset;
+        const z = fromZ - balloon.z + ac.right.z * offset;
+        const localX = balloonCos * x - balloonSin * z, localZ = balloonSin * x + balloonCos * z;
+        const body = balloonEnvelopes.some(({ y: centreY, z: centreZ, rx, ry, rz }) =>
+          segmentDistanceSq(localX / rx, (y - centreY) / ry, (localZ - centreZ) / rz, localDX / rx, dy / ry, localDZ / rz) <= 1);
+        const height = balloon.y - balloon.anchorY;
+        if (!body && !hitsTether(x, y + height, z, dx, dy, dz, height)) continue;
+        const hazard = body ? 'BARRAGE BALLOON' : 'BALLOON TETHER';
+        ac.crash('balloon');
+        if (ac.isPlayer) this.balloonLoss = hazard;
+        this.sim.radio(ac.team, `${ac.callsign}: ${hazard} STRIKE`, 'alert');
+        return;
+      }
+    }
   }
 
   get partial() { return this.escaped && this.hits === 1 && !this.damagedBuildings.size; }
@@ -65,8 +186,16 @@ export class PrisonMission extends OperationsMission {
     this.sim.radio(this.sim.playerTeam, `NAVIGATOR: ${text}`, style);
   }
 
-  bulletHitStructure(target, owner) {
-    if (this.complete || owner?.team !== this.sim.playerTeam || !target.protectedName || this.damagedBuildings.has(target)) return;
+  bulletHitStructure(target, owner, kind, damage) {
+    if (this.complete || owner?.team !== this.sim.playerTeam) return;
+    if (target.railCar || target.wagon) {
+      const gun = target.wagon ? target : this.target.guns.find(g => g.wagon === target);
+      if (gun?.alive) gun.suppressedUntil = this.sim.time + (kind === 'cannon' ? 9 : 5);
+      const scale = owner.isPlayer ? (target.wagon ? 16 : 6) : (target.wagon ? 2 : 1);
+      this.sim.damageStructure(target, damage * scale, owner);
+      return;
+    }
+    if (!target.protectedName || this.damagedBuildings.has(target)) return;
     this.damagedBuildings.add(target);
     this.strikeMessage(`${target.protectedName} HIT`, 'alert');
   }
@@ -108,7 +237,12 @@ export class PrisonMission extends OperationsMission {
   step() {
     if (this.complete) return;
     const { sim, target } = this, p = sim.player;
-    if (!p.alive) { super.step(); return; }
+    if (!p.alive) {
+      if (!this.balloonLoss) { super.step(); return; }
+      this.failureTime ??= sim.time;
+      if (sim.time - this.failureTime > 3) this.finish(false, `Your Mosquito struck a ${this.balloonLoss.toLowerCase()}.`);
+      return;
+    }
     const pending = sim.bombs.some(b => b.team === sim.playerTeam);
     if (this.damagedBuildings.size) {
       this.phaseText = 'PROTECTED BUILDING HIT';
