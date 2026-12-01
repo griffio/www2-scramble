@@ -56,6 +56,9 @@ button:hover { border-color: var(--gold); }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 16px 0; }
 .stats div { background: rgba(255,255,255,0.04); border-radius: 6px; padding: 10px; font-size: 11px; letter-spacing: 0.15em; color: var(--dim); text-align: center; }
 .stats b { display: block; font-size: 26px; color: var(--gold); letter-spacing: 0; }
+.stats .mission-success { grid-column: 1 / -1; background: rgba(255,196,92,0.09); border: 1px solid var(--line); padding: 12px; }
+.stats .mission-success b { font-size: 42px; line-height: 1.15; }
+#end:has(.mission-success) h1 { font-size: clamp(32px, 5.8vw, 58px); }
 #end .sub { color: var(--dim); }
 .debrief-note { color: var(--dim); font-size: 13px; line-height: 1.5; }
 .note { color: var(--dim); font-size: 13px; letter-spacing: 0.06em; }
@@ -66,3 +69,25 @@ button:hover { border-color: var(--gold); }
 .scenarios button { flex: 1 1 42%; font-size: 11px; }
 #operation-card { border: 1px solid var(--line); border-radius: 6px; padding: 16px; margin: 12px 0; background: rgba(0,0,0,.15); }
 #operation-card .operation-orders { font-size: 12px; line-height: 1.7; color: var(--gold); }
+#prison-briefing { margin: 0 0 16px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: #182126; }
+#prison-briefing h2 { font-size: 20px; letter-spacing: .03em; margin: 0 0 12px; }
+.briefing-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.briefing-charts figure { margin: 0; min-width: 0; border: 1px solid rgba(241,230,207,.18); border-radius: 5px; overflow: hidden; }
+.briefing-charts figcaption { padding: 7px 9px; font-size: 14px; font-weight: 700; background: #253138; }
+.briefing-charts canvas { display: block; width: 100%; height: auto; }
+.briefing-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 13px; }
+.briefing-legend li { display: flex; align-items: center; gap: 6px; }
+.briefing-legend li::before { content: ''; width: 12px; height: 7px; background: var(--map-symbol); }
+.briefing-legend .wall-key { --map-symbol: #ffd48b; }
+.briefing-legend .protected-key { --map-symbol: #78cbd8; }
+.briefing-legend .balloon-key { --map-symbol: #c4b0ec; }
+.briefing-legend .balloon-key::before { border: 1px solid var(--map-symbol); border-radius: 50%; background: transparent; }
+.briefing-legend .rail-key { --map-symbol: #f19880; }
+@media (max-width: 540px) { .briefing-charts { grid-template-columns: 1fr; } }
+@media (min-width: 1000px) {
+  #title .prison-layout { width: min(1140px, 100%); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; align-content: start; }
+  #title .prison-layout > * { grid-column: 1; }
+  #title .prison-layout > #prison-briefing { grid-column: 2; grid-row: 1 / span 3; align-self: start; margin: 0; }
+  #title .prison-layout > .row { grid-column: 2; grid-row: 4 / span 2; align-self: start; }
+  #title .prison-layout > .controls { grid-column: 1 / -1; }
+}

@@ -52,7 +52,8 @@ export class PrisonMission extends OperationsMission {
   }
 
   get statusText() {
-    return `${this.hits}/2 BREACHED · ${this.damagedBuildings.size ? 'PROTECTED BUILDING HIT' : 'PROTECTED BUILDINGS CLEAR'}`;
+    const damaged = this.damagedBuildings.size;
+    return `${this.hits}/2 BREACHED · ${damaged ? `${damaged} PROTECTED HIT` : 'PROTECTED BUILDINGS CLEAR'}`;
   }
 
   get defenceState() {
@@ -162,11 +163,10 @@ export class PrisonMission extends OperationsMission {
     }
   }
 
-  get partial() { return this.escaped && this.hits === 1 && !this.damagedBuildings.size; }
+  get partial() { return this.escaped && this.hits === 1; }
 
   get resultTitle() {
     if (!this.sim.player.alive) return 'AIRCRAFT LOST';
-    if (this.damagedBuildings.size) return 'PROTECTED BUILDING HIT';
     if (this.partial) return 'PARTIAL SUCCESS';
     return this.hits === 2 ? 'RAID COMPLETE' : 'TARGET MISSED';
   }
@@ -201,7 +201,7 @@ export class PrisonMission extends OperationsMission {
   }
 
   canReleaseWeapon(a) {
-    return !this.complete && !this.damagedBuildings.size && super.canReleaseWeapon(a);
+    return !this.complete && super.canReleaseWeapon(a);
   }
 
   bombDetonated(b, y) {
@@ -223,15 +223,16 @@ export class PrisonMission extends OperationsMission {
     else this.strikeMessage('BOMB OFF TARGET');
   }
 
-  makeDebrief(won) {
+  makeDebrief() {
     const p = this.sim.player, wingmen = this.flight.filter(a => a !== p && a.alive).length;
-    const integrity = p.alive ? Math.round(p.hp / p.type.hp * 100) : 0;
-    const rating = Math.round(this.hits * 28 + (this.escaped ? 14 : 0) + wingmen * 5 + integrity * .15);
-    const grade = won ? (rating >= 90 ? 'S' : 'A') : this.partial ? 'C' : 'D';
-    return { totalScore: won || this.partial ? rating * 10 : 0, grade, rating,
-      rows: [['WALL SECTIONS BREACHED', `${this.hits}/2`], ['BOMBS RELEASED', this.playerDrops],
-        ['PROTECTED BUILDINGS HIT', this.damagedBuildings.size], ['WITHDRAWAL', this.escaped ? 'COMPLETE' : 'INCOMPLETE'],
-        ['WINGMEN SURVIVING', `${wingmen}/3`]] };
+    const breachPoints = this.hits * 40, withdrawalPoints = this.escaped ? 20 : 0;
+    const collateralPenalty = this.damagedBuildings.size * 5;
+    const successPercent = Math.max(0, breachPoints + withdrawalPoints - collateralPenalty);
+    return { totalScore: successPercent, successPercent,
+      note: 'Each breach earns 40 percentage points. Withdrawal earns 20. Each protected building hit costs 5.',
+      rows: [['WALL SECTIONS BREACHED', `${this.hits}/2`], ['WITHDRAWAL', this.escaped ? 'CLEAR' : 'NO EXIT'],
+        ['PROTECTED BUILDINGS HIT', this.damagedBuildings.size], ['COLLATERAL PENALTY', collateralPenalty ? `−${collateralPenalty} pp` : '0 pp'],
+        ['BOMBS RELEASED', this.playerDrops], ['WINGMEN SURVIVING', `${wingmen}/3`]] };
   }
 
   step() {
@@ -244,11 +245,6 @@ export class PrisonMission extends OperationsMission {
       return;
     }
     const pending = sim.bombs.some(b => b.team === sim.playerTeam);
-    if (this.damagedBuildings.size) {
-      this.phaseText = 'PROTECTED BUILDING HIT';
-      if (!pending) this.finish(false, 'The strike damaged protected buildings.');
-      return;
-    }
     if (Math.hypot(p.pos.x - target.x, p.pos.z - target.z) < 1800) this.approached = true;
     if (this.hits === 2) this.phaseText = 'BOTH WALLS BREACHED · WITHDRAW WEST';
     else if (!p.bombs) this.phaseText = 'BOMBS EXPENDED · WITHDRAW WEST';
@@ -257,8 +253,8 @@ export class PrisonMission extends OperationsMission {
       this.escaped = true;
       this.finish(this.hits === 2, [
         'The flight is clear. Both target walls are still standing.',
-        'One escape breach was opened. Protected buildings are intact and the flight is clear.',
-        'Both escape breaches were opened. Protected buildings are intact and the flight is clear.',
+        'The flight withdrew after opening one escape breach.',
+        'The flight withdrew after opening both escape breaches.',
       ][this.hits]);
     }
   }

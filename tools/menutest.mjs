@@ -48,6 +48,8 @@ for(const scenario of scenarios) {
  assert.equal(g.selScenario,key);assert.equal(stored.get('scramble.scenario'),key);
  assert.equal(node('#title .lede').textContent,spec.brief);
  assert.equal(node('#operation-card').classList.contains('hidden'),['channel','factory'].includes(key));
+ assert.equal(node('#prison-briefing').classList.contains('hidden'),key!=='prison');
+ if(key==='prison') for(const label of ['APPROACH','FLAK TRAIN','NORTH WALL','SOUTH WALL','CELL BLOCKS','OCCUPIED HOMES']) assert.ok(drawn.includes(label));
  assert.equal(retries[0].classList.contains('hidden'),key==='channel');
  await node('#go').click();assert.equal(g.state,'play');assert.equal(g.world.scenario,key);
  if(spec.type)assert.equal(g.sim.player.type.key,spec.type);
@@ -57,9 +59,17 @@ for(const scenario of scenarios) {
  drawn.length=0;g.drawHud(1/60);g.render(1/60);
  if(spec.type) {
    if(key!=='factory')assert.ok(drawn.includes(spec.title),'scenario title reaches HUD');
-   const m=g.sim.mission;m.finish(true,'Menu integration test.');g.endGame(g.sim.playerTeam);
+   const m=g.sim.mission;
+   if (key === 'prison') {
+     for (const wall of m.target.halls) m.bombDetonated({ ...wall, surface: wall, owner: g.sim.player, kind: 'bomb500' });
+     m.approached = true;
+     g.sim.player.pos.x = m.escapeRoute[0].x;
+     m.step();
+   } else m.finish(true,'Menu integration test.');
+   g.endGame(g.sim.playerTeam);
    assert.ok(!node('#end .stats').innerHTML.includes('undefined'));
    assert.ok(!node('#end .stats').innerHTML.includes('NaN'));
+   if (key === 'prison') assert.match(node('#end .stats').innerHTML, /<b>100%<\/b>MISSION SUCCESS/);
    if(key!=='factory')assert.ok(stored.has(`scramble.raidBest.${spec.recordKey ?? key}.normal.full`),'scenario-specific personal best');
    await retries[1].click();assert.equal(g.state,'play');assert.equal(g.sim.mission.quickStart,true);
    assert.equal(g.sim.mission.complete,false);assert.equal(g.sim.mission.playerDrops,0);

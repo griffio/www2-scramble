@@ -56,25 +56,18 @@ const districtWallLengths = Object.fromEntries(districtBreaches.flatMap(({ dx, d
 }));
 for (const [key, w] of Object.entries(districtWallLengths)) districtBuildings[key] = { ...districtBuildings.prisonWall, w };
 
-export function placePrisonDistrict(world) {
+export function prisonBuildings() {
   const { x, y, z } = PRISON_SITE;
   const rnd = mulberry32(19440218);
   const obstacles = [];
   const building = (key, dx, dz, quarterTurn = false, protectedName = null) => {
     const { w, d, h, roof = 0, storeys } = districtBuildings[key];
     const overhang = roof ? .35 : 0;
-    world.add(key, x + dx, z + dz, quarterTurn ? Math.PI / 2 : 0, 1, y);
-    obstacles.push({ x: x + dx, y, z: z + dz, h: h + roof, alive: true, protectedName,
+    obstacles.push({ mesh: key, yaw: quarterTurn ? Math.PI / 2 : 0,
+      x: x + dx, y, z: z + dz, h: h + roof, alive: true, protectedName,
       roof: roof ? { rise: roof, hip: storeys > 2, ridgeAlongX: quarterTurn === (key === 'prisonCell') } : null,
       halfWidth: (quarterTurn ? d : w) / 2 + overhang, halfDepth: (quarterTurn ? w : d) / 2 + overhang });
   };
-
-  world.add('prisonStreets', x, z, 0, 1, y);
-  for (const [dx, dz, height] of districtBalloons) {
-    world.add('prisonBalloon', x + dx, z + dz, balloonYaw, 1, y + height);
-    world.add('prisonCable', x + dx, z + dz, 0, height, y);
-    world.add('prisonAnchor', x + dx, z + dz, 0, 1, y);
-  }
 
   for (const { dz } of districtBreaches) {
     const left = `prisonWall${dz}Left`, right = `prisonWall${dz}Right`;
@@ -119,4 +112,17 @@ export function placePrisonDistrict(world) {
     }
   }
   return obstacles;
+}
+
+export function placePrisonDistrict(world) {
+  const { x, y, z } = PRISON_SITE;
+  world.add('prisonStreets', x, z, 0, 1, y);
+  for (const [dx, dz, height] of districtBalloons) {
+    world.add('prisonBalloon', x + dx, z + dz, balloonYaw, 1, y + height);
+    world.add('prisonCable', x + dx, z + dz, 0, height, y);
+    world.add('prisonAnchor', x + dx, z + dz, 0, 1, y);
+  }
+  const buildings = prisonBuildings();
+  for (const { mesh, x, y, z, yaw } of buildings) world.add(mesh, x, z, yaw, 1, y);
+  return buildings;
 }

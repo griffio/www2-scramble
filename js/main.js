@@ -5,6 +5,7 @@ import { V3, Quat, qrot, qrotInv, clamp, lerp, damp, smoothstep, DEG, G, mulberr
 import { World, FIELDS, TEAM, fieldToWorld, worldToField, MAP_HALF } from './world.js';
 import { TYPES, GUNS } from './types.js';
 import { SCENARIOS, OPERATIONS } from './scenarios.js';
+import { drawPrisonBriefing } from './prison-briefing.js';
 import { Sim, SIM_DT } from './sim.js';
 import { steer, leadPoint, Pilot } from './ai.js';
 import { buildModels, STATIC_CAMO } from './models.js';
@@ -280,15 +281,18 @@ class Game {
       const best = Math.max(previous, won ? d.totalScore : 0);
       if (best > previous) localStorage.setItem(key, String(best));
       if (mission.returnHome && !this.sim.player.alive) $('#end h1').textContent = 'LOST ON RETURN';
-      const rows = d.rows ? [['MISSION GRADE', `${d.grade} · ${d.rating}/100`], ['MISSION SCORE', d.totalScore], ...d.rows, ['PERSONAL BEST', best]] : [['MISSION GRADE', `${d.grade} · ${d.rating}/100`], ['RAID SCORE', d.totalScore],
+      const percentage = d.successPercent !== undefined;
+      const rows = percentage
+        ? [['MISSION SUCCESS', `${d.successPercent}%`], ...d.rows, ['BEST COMPLETED RAID', best ? `${best}%` : '—']]
+        : d.rows ? [['MISSION GRADE', `${d.grade} · ${d.rating}/100`], ['MISSION SCORE', d.totalScore], ...d.rows, ['PERSONAL BEST', best]] : [['MISSION GRADE', `${d.grade} · ${d.rating}/100`], ['RAID SCORE', d.totalScore],
         ['BOMB ACCURACY', `${d.accuracy}% · ${d.hits}/${d.drops}`], ['FACTORY DAMAGE', `${d.damage}% · ${d.halls} HALLS`],
         ['WINGMEN SURVIVING', `${d.wingmen}/3`], ['AA GUNS DESTROYED', d.guns], ['AIR KILLS', d.kills],
         ['AIRCRAFT REMAINING', `${d.integrity}%`], ['LOW-LEVEL FLYING', `${d.lowLevel}%`],
         ['LANDING BONUS', d.landingBonus], ['PERSONAL BEST', best]];
-      $('#end .stats').innerHTML = rows.map(([label, value]) => `<div><b>${value}</b>${label}</div>`).join('');
+      $('#end .stats').innerHTML = rows.map(([label, value], i) => `<div${percentage && i === 0 ? ' class="mission-success"' : ''}><b>${value}</b>${label}</div>`).join('');
       const category = `${{ easy: 'Rookie', normal: 'Veteran', ace: 'Ace' }[this.sim.difficulty]} · ${mission.quickStart ? (mission.spec ? 'quick start' : 'coast practice') : 'full sortie'}`;
       $('#end .debrief-note').textContent = `${best > previous ? 'NEW PERSONAL BEST. ' : ''}Records: ${category}. Accuracy, factory damage, surviving wingmen, low flying and escape earn points.${d.damagedLanding ? ' Damaged-aircraft landing: +500 bonus.' : ''}${mission.canContinueHome ? ' Continue with the same aircraft and damage to earn a landing bonus.' : ''}`;
-      if (mission.spec) $('#end .debrief-note').textContent = `${best > previous ? 'NEW PERSONAL BEST. ' : ''}${mission.title} · ${category}. Mission objectives, survival and aircraft recovered earn most points. Quick-start and full-sortie records are separate.`;
+      if (mission.spec) $('#end .debrief-note').textContent = `${best > previous ? 'NEW PERSONAL BEST. ' : ''}${mission.title} · ${category}. ${d.note ?? 'Mission objectives, survival and aircraft recovered earn most points.'} Quick-start and full-sortie records are separate.`;
     }
     $('#end').classList.remove('hidden'); $('#respawn').classList.add('hidden');
     if (this.sim.mission) { this.audio.stopVoice?.(); this.say(this.sim.mission.resultVoice); }
@@ -306,8 +310,11 @@ class Game {
   }
 
   setupUI() {
+    const operationHint = $('#operation-card .hint');
+    const defaultOperationHint = operationHint.textContent;
     const sel = () => {
       const raid = this.selScenario === 'factory', operation = OPERATIONS.includes(this.selScenario), spec = SCENARIOS[this.selScenario];
+      const prison = this.selScenario === 'prison';
       document.querySelectorAll('[data-scenario]').forEach((e) => { e.classList.toggle('on', e.dataset.scenario === this.selScenario); e.setAttribute('aria-pressed', e.dataset.scenario === this.selScenario); });
       document.querySelectorAll('.plane').forEach((e) => {
         const beau = e.dataset.type === 'beaufighter';
@@ -317,7 +324,17 @@ class Game {
       $('#title .planes').classList.toggle('raid-planes', raid);
       $('#title .planes').classList.toggle('hidden', operation);
       $('#operation-card').classList.toggle('hidden', !operation);
-      if (operation) { $('#operation-card .pname').textContent = TYPES[spec.type].name; $('#operation-card .operation-orders').textContent = spec.orderHelp; }
+      if (operation) {
+        $('#operation-card .pname').textContent = TYPES[spec.type].name;
+        $('#operation-card .operation-orders').textContent = spec.orderHelp;
+        operationHint.textContent = prison ? 'Full sortie starts over the Channel. Target Approach starts north of the district.' : defaultOperationHint;
+      }
+      $('#title .panel').classList.toggle('prison-layout', prison);
+      $('#prison-briefing').classList.toggle('hidden', !prison);
+      if (prison && !this.prisonBriefingDrawn) {
+        drawPrisonBriefing($('#prison-district-chart'), $('#prison-compound-chart'));
+        this.prisonBriefingDrawn = true;
+      }
       $('#title .diff').classList.remove('hidden');
       $('#battle-controls').classList.remove('hidden');
       $('#raid-controls').classList.toggle('hidden', !raid);

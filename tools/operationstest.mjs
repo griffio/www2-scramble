@@ -52,6 +52,7 @@ console.log('PASS: selectable missions, manual aircraft, orders, cameras and fre
 // Both entry points can fly a clean run and release from the shared impact cue.
 function prisonRelease(s, wall) {
   const p = s.player, m = s.mission, altitude = p.pos.y, deadline = s.time + 180;
+  const previousDamage = m.damagedBuildings.size;
   while (p.alive && p.pos.z < wall.z && s.time < deadline) {
     const trim = 16 * DEG * (p.type.vs / p.speed) ** 2;
     const climb = clamp((altitude - p.pos.y) * .16, -8, 8);
@@ -67,7 +68,7 @@ function prisonRelease(s, wall) {
         assert.equal(m.playerDrops, previous + 1);
         for (let i = 0; s.bombs.length && i < 600; i++) tick(s);
         assert.equal(wall.alive, false);
-        assert.equal(m.damagedBuildings.size, 0);
+        assert.equal(m.damagedBuildings.size, previousDamage);
         return;
       }
     }
@@ -97,6 +98,7 @@ for (const start of ['coast', 'runway']) {
   assert.equal(m.escaped, true);
   assert.equal(s.result?.winner, start === 'coast' ? 0 : 1);
   assert.equal(m.resultTitle, start === 'coast' ? 'RAID COMPLETE' : 'PARTIAL SUCCESS');
+  assert.equal(m.debrief.successPercent, start === 'coast' ? 100 : 60);
 }
 {
   const s = fresh('prison'), m = s.mission, p = s.player;
@@ -135,13 +137,25 @@ for (const start of ['coast', 'runway']) {
   assert.equal(m.assessBomb(impact).text, 'PROTECTED BUILDING');
   p.ctl.bomb = true;
   s.weapons(p, SIM_DT);
+  p.ctl.bomb = false;
   while (s.bombs.length) s.stepBombs(SIM_DT);
   assert.equal(m.hits, 0);
   assert.ok(m.damagedBuildings.has(cell));
   assert.match(m.lastStrike.text, /CELL BLOCK HIT/);
   m.step();
-  assert.equal(s.result.winner, 1);
-  assert.equal(m.resultTitle, 'PROTECTED BUILDING HIT');
+  assert.equal(s.result, null, 'collateral leaves the mission running');
+  const damage = m.damagedBuildings.size;
+  for (const wall of m.target.halls) {
+    p.placeInAir(wall.x, wall.y + 85, wall.z - 1000, Math.PI, 120);
+    p.q.setHPR(Math.PI, 16 * DEG * (p.type.vs / 120) ** 2, 0);
+    p.updateBasis();
+    prisonRelease(s, wall);
+  }
+  p.pos.x = m.escapeRoute[0].x - 20;
+  m.step();
+  assert.equal(s.result?.winner, 0, 'both breaches and withdrawal still complete the raid');
+  assert.equal(m.debrief.successPercent, 100 - damage * 5);
+  assert.equal(m.playerDrops, 3, 'the player can release both remaining strikes after collateral');
 }
 {
   const s = fresh('prison'), m = s.mission, p = s.player, [wall] = m.target.halls;

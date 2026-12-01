@@ -59,6 +59,25 @@
       <button id="go">SCRAMBLE!</button>
       <button id="practice-coast" data-raid-start="coast" class="hidden">PRACTISE FROM DUTCH COAST</button>
     </div>
+    <section id="prison-briefing" class="hidden" aria-labelledby="prison-briefing-title">
+      <h2 id="prison-briefing-title">Briefing map</h2>
+      <div class="briefing-charts">
+        <figure>
+          <figcaption>District approach</figcaption>
+          <canvas id="prison-district-chart" width="600" height="520" role="img" aria-label="Approach from the north through the balloon gap. The flak train patrols the eastern rail yard. Withdraw west after the attack."></canvas>
+        </figure>
+        <figure>
+          <figcaption>Prison compound</figcaption>
+          <canvas id="prison-compound-chart" width="600" height="520" role="img" aria-label="Breach the western section of the north wall and the middle section of the south wall. The two cell blocks and surrounding homes are protected."></canvas>
+        </figure>
+      </div>
+      <ul class="briefing-legend" aria-label="Map legend">
+        <li class="wall-key">Target wall</li>
+        <li class="protected-key">Protected building</li>
+        <li class="balloon-key">Barrage balloon</li>
+        <li class="rail-key">Rail patrol</li>
+      </ul>
+    </section>
     <div class="controls">
       <div id="raid-controls" class="hidden">
         <div>Skip the crossing with <b>PRACTISE FROM DUTCH COAST</b>, or use <b>RETRY FROM DUTCH COAST</b> in the pause and result menus.</div>
