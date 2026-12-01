@@ -37,7 +37,7 @@ for(const key of OPERATIONS) {
   const s=fresh(key),m=s.mission,p=s.player;
   assert.equal(p.type.key,SCENARIOS[key].type);assert.equal(p.team,key==='intercept'?1:0);
   assert.equal(s.pilots.has(p),false,'player stays under manual control');
-  assert.equal(m.flight.length,4);assert.equal(m.orderKeys.length,3);
+  assert.equal(m.flight.length,4);assert.deepEqual(m.orderKeys,SCENARIOS[key].orders);
   for(const order of m.orderKeys)assert.equal(m.orderWingmen(order),true);
   assert.equal(m.orderWingmen('invalid'),false);m.orderWingmen(m.orderKeys[1]);
   const origin=p.pos.clone();tick(s,120);
@@ -47,7 +47,37 @@ for(const key of OPERATIONS) {
   const full=fresh(key,'runway');assert.equal(full.mission.quickStart,false);
   assert.ok(full.player.pos.dist(origin)>500||key==='intercept','full sortie has its own lead-in');
 }
-console.log('PASS: six selectable missions, manual aircraft, orders, cameras and fresh starts');
+console.log('PASS: selectable missions, manual aircraft, orders, cameras and fresh starts');
+
+// Fly both prison approaches through the real flight model at a steady survey height.
+for (const start of ['coast', 'runway']) {
+  const s = fresh('prison', start), m = s.mission, p = s.player;
+  const surveyY = p.pos.y;
+  while (!s.result && s.time < 180) {
+    const trim = 16 * DEG * (p.type.vs / p.speed) ** 2;
+    const climb = clamp((surveyY - p.pos.y) * .16, -8, 8);
+    const pitch = trim + Math.atan2(climb, p.speed);
+    p.ctl.pitch = clamp((pitch - p.pitchAngle) * 4 - p.w.x * .25, -.5, .6);
+    p.ctl.throttle = clamp(.50 + (120 - p.speed) * .035, .08, 1);
+    tick(s);
+  }
+  assert.equal(s.result?.winner, 0, `${start} prison fly-through: ${m.reason}`);
+  assert.ok(m.flight.every(a => a.alive), `${start} formation clears the skyline`);
+  assert.equal(m.playerDrops, 0);
+}
+{
+  const s = fresh('prison'), p = s.player;
+  const wall = s.mission.target.obstacles.find(a => a.halfWidth > 100);
+  p.pos.set(wall.x + wall.halfWidth - 10, wall.y + wall.h + 2, wall.z);
+  p.agl = wall.h + 2;
+  s.collisions();
+  assert.equal(p.alive, true, 'aircraft clears the wall above its coping');
+  p.pos.y -= 4;
+  p.agl -= 4;
+  s.collisions();
+  assert.equal(p.alive, false, 'collider reaches the visible end of the wall');
+}
+console.log('PASS: full and quick prison fly-throughs, with visible wall bounds');
 
 // Full bomber routes, releases and recovery use normal AI controls and flight physics.
 for(const key of ['escort','rescue','fortress']) {

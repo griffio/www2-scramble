@@ -806,7 +806,9 @@ export class Sim {
       // structures and masts at low level
       if (a.agl !== undefined && a.agl < 110) {
         if (this.mission) for (const hall of this.mission.target.obstacles || this.mission.target.halls) {
-          if (hall.alive && Math.abs(a.pos.x - hall.x) < (hall.kind === 'factory' ? 40 : hall.kind === 'ship' ? hall.length / 2 : 18) && Math.abs(a.pos.z - hall.z) < (hall.kind === 'factory' ? 60 : hall.kind === 'ship' ? hall.beam / 2 : 24) && a.pos.y < hall.y + hall.h) {
+          const halfWidth = hall.halfWidth ?? (hall.kind === 'factory' ? 40 : hall.kind === 'ship' ? hall.length / 2 : 18);
+          const halfDepth = hall.halfDepth ?? (hall.kind === 'factory' ? 60 : hall.kind === 'ship' ? hall.beam / 2 : 24);
+          if (hall.alive && Math.abs(a.pos.x - hall.x) < halfWidth && Math.abs(a.pos.z - hall.z) < halfDepth && a.pos.y < hall.y + hall.h) {
             a.state = 'dead'; a.crashKind = 'ground';
           }
         }

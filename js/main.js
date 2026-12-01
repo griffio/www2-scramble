@@ -321,7 +321,8 @@ class Game {
       $('#title .diff').classList.remove('hidden');
       $('#battle-controls').classList.remove('hidden');
       $('#raid-controls').classList.toggle('hidden', !raid);
-      $('#wing-controls').innerHTML = `<b>1/2/3</b> wingmen: ${operation ? spec.orderHelp : raid ? 'suppress AA / cover me / bomb the factory' : 'attack my target / form up / engage'} &middot; <b>M</b> switch to mouse aim &middot; <b>G</b> gear`;
+      const wingKeys = operation ? spec.orders.map((_, i) => i + 1).join('/') : '1/2/3';
+      $('#wing-controls').innerHTML = `<b>${wingKeys}</b> wingmen: ${operation ? spec.orderHelp : raid ? 'suppress AA / cover me / bomb the factory' : 'attack my target / form up / engage'} &middot; <b>M</b> switch to mouse aim &middot; <b>G</b> gear`;
       document.querySelectorAll('[data-raid-start]').forEach((e) => { e.classList.toggle('hidden', !raid && !operation); e.textContent = `${e.id === 'practice-coast' ? 'PRACTISE' : 'RETRY'} FROM ${spec.quick || 'DUTCH COAST'}`; });
       $('#title .lede').textContent = spec.brief;
       $('#title .kicker').textContent = spec.location;
