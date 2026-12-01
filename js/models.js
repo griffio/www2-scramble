@@ -2,7 +2,7 @@
 // Pure geometry (no DOM / WebGL) - safe to import in Node.
 // Axes: x = right, y = up, -z = forward. Metres.
 import { MeshBuilder, MAT, T, RX, RY, RZ, chain, sub, cross, norm, faceNormal } from './mesh.js';
-import { districtBuildings, districtRoads, districtTracks } from './prison-district.js';
+import { districtBuildings, districtColumns, districtRows, districtRoads, districtTracks } from './prison-district.js';
 
 const PI = Math.PI, TAU = PI * 2, DEG = PI / 180;
 const W = [1, 1, 1];
@@ -1732,6 +1732,18 @@ function prisonDistrictModels() {
     const left = x - w / 2, right = x + w / 2, near = z - d / 2, far = z + d / 2;
     streets.quad([left, y, near], [left, y, far], [right, y, far], [right, y, near], color);
   };
+  paving(0, -30, .06, 1659, 1599, [.39, .37, .32]);
+  for (let j = 0; j < districtRows.length - 1; j++) {
+    for (let i = 0; i < districtColumns.length - 1; i++) {
+      const left = districtColumns[i], right = districtColumns[i + 1];
+      const top = districtRows[j], bottom = districtRows[j + 1];
+      const garden = (i + j) % 3 === 0;
+      paving((left + right) / 2, (top + bottom) / 2, .09, right - left - 40, bottom - top - 44,
+        garden ? [.32, .35, .25] : [.43, .40, .35]);
+    }
+  }
+  paving(0, 0, .11, 212, 212, [.52, .48, .40]);
+  paving(876, -30, .11, 50, 1910, [.33, .30, .26]);
   for (const { x, z, w, d } of districtRoads) {
     paving(x, z, .12, w + 4, d + 4, [.43, .42, .39]);
     paving(x, z, w > d ? .19 : .16, w, d, [.31, .32, .31]);

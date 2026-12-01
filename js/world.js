@@ -150,11 +150,11 @@ export class World {
         const k = j * N + i;
         this.h[k] = h;
         // land use
-        const tm = Math.max(townMaskAt(x, z), .83 * (1 - smoothstep(770, 1080, districtDistance)));
+        const tm = townMaskAt(x, z), district = 1 - smoothstep(770, 1080, districtDistance);
         const forestN = fbm(x / 2600 + 50, z / 2600 - 20, 4);
-        let forest = smoothstep(0.6, 0.66, forestN) * (h > 4 ? 1 : 0) * (1 - fm) * (1 - smoothstep(0.15, 0.4, tm));
+        const forest = smoothstep(0.6, 0.66, forestN) * (h > 4 ? 1 : 0) * (1 - fm) * (1 - smoothstep(0.15, 0.4, tm)) * (1 - district);
         this.mat[k * 4] = Math.round(forest * 255);
-        this.mat[k * 4 + 1] = Math.round(tm * 255 * (h > 1 ? 1 : 0));
+        this.mat[k * 4 + 1] = Math.round(Math.max(tm, district * .24) * 255 * (h > 1 ? 1 : 0));
         this.mat[k * 4 + 2] = Math.round(fm * 255);
         this.mat[k * 4 + 3] = Math.round((scenario === 'fjord' ? .7 : cliff) * 255 * (h > 0 ? 1 : 0) * (1 - smoothstep(30, 160, d)));
       }

@@ -3,12 +3,12 @@ import { mulberry32 } from './math.js';
 // Fictional town on the inland edge of the game's compressed France map.
 export const PRISON_SITE = { x: -7200, z: 18200, y: 42 };
 
-const columns = [-820, -580, -340, -145, 145, 340, 580, 820];
-const rows = [-820, -590, -360, -145, 145, 360, 580, 760];
+export const districtColumns = [-820, -580, -340, -145, 145, 340, 580, 820];
+export const districtRows = [-820, -590, -360, -145, 145, 360, 580, 760];
 
 export const districtRoads = [
-  ...columns.map(x => ({ x, z: -30, w: Math.abs(x) === 145 ? 26 : 15, d: 1595 })),
-  ...rows.map(z => ({ x: 0, z, w: 1655, d: Math.abs(z) === 145 ? 26 : 15 })),
+  ...districtColumns.map(x => ({ x, z: -30, w: Math.abs(x) === 145 ? 26 : 15, d: 1595 })),
+  ...districtRows.map(z => ({ x: 0, z, w: 1655, d: Math.abs(z) === 145 ? 26 : 15 })),
   { x: 0, z: -489, w: 34, d: 665 },
 ];
 
@@ -46,7 +46,7 @@ export function placePrisonDistrict(world) {
 
   world.add('prisonStreets', x, z, 0, 1, y);
   for (const [dx, dz, height] of districtBalloons) {
-    world.add('prisonBalloon', x + dx, z + dz, -.35, 1, y + height);
+    world.add('prisonBalloon', x + dx, z + dz, -.85, 1, y + height);
     world.add('prisonCable', x + dx, z + dz, 0, height, y);
     world.add('prisonAnchor', x + dx, z + dz, 0, 1, y);
   }
@@ -61,9 +61,10 @@ export function placePrisonDistrict(world) {
   }
   building('prisonGate', 0, -105);
 
-  for (let row = 0; row < rows.length - 1; row++) {
-    for (let column = 0; column < columns.length - 1; column++) {
-      const west = columns[column], east = columns[column + 1], north = rows[row], south = rows[row + 1];
+  for (let row = 0; row < districtRows.length - 1; row++) {
+    for (let column = 0; column < districtColumns.length - 1; column++) {
+      const west = districtColumns[column], east = districtColumns[column + 1];
+      const north = districtRows[row], south = districtRows[row + 1];
       if (row === 3 && column === 3) continue;
       const mx = (west + east) / 2, mz = (north + south) / 2;
       if (row === 2 && column === 2) {
